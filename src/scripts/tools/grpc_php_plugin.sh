@@ -1,7 +1,7 @@
 add_bazel() {
   if ! command -v bazel; then
     if [ "$(uname -s)" = "Linux" ]; then
-      add_list bazel/apt https://storage.googleapis.com/bazel-apt https://bazel.build/bazel-release.pub.gpg stable jdk1.8
+      add_list bazel/apt https://storage.googleapis.com/bazel-apt https://releases.bazel.build/bazel-release.pub.gpg stable jdk1.8
       install_packages bazel
     else
       safe_brew install bazel

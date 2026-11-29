@@ -241,7 +241,9 @@ update_php() {
 # Function to install PHP.
 add_php() {
   if [ "${runner:?}" = "self-hosted" ] || [ "${use_builds_cache:-true}" = "false" ]; then
-    if [[ "$version" =~ ${php_builder_versions:?} || "$ts" = "zts" || -n "${asan:-}" ]]; then
+    # Sury's Ubuntu archive does not publish the PHP CLI debug symbols.
+    if [[ "$version" =~ ${php_builder_versions:?} || "$ts" = "zts" || -n "${asan:-}" ||
+          ( "$debug" = "debug" && "$ID $ID_LIKE" == *ubuntu* ) ]]; then
         setup_php_builder
     else
       add_packaged_php

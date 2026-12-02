@@ -65,7 +65,7 @@
   },
   "overrides": {
     "glob": "^14.0.3",
-    "minimatch": "^11.0.3"
+    "minimatch": "^11.0.10"
   },
   "bugs": {
     "url": "https://github.com/shivammathur/setup-php/issues"

@@ -351,7 +351,11 @@ add_composer_tool_helper() {
     fi
     composer show "$prefix$tool" -d "$scoped_dir" 2>&1 | grep -E ^versions | sudo tee /tmp/composer.log >/dev/null 2>&1
     [ -s /tmp/composer.log ] || return 1
-    add_path "$scoped_dir"/vendor/bin
+    if [ "$prefix$tool" = phpstan/phpstan ]; then
+      add_path "$scoped_dir/vendor/bin" prepend
+    else
+      add_path "$scoped_dir/vendor/bin"
+    fi
   fi
 }
 

@@ -253,8 +253,19 @@ get_shell_profile() {
 
 # Function to add a path to the PATH variable.
 add_path() {
-  path_to_add=$1
-  action=$2
+  local path_to_add=$1 action=${2:-} profile entry
+  if [ "$action" = prepend ]; then
+    if [[ -n "$GITHUB_PATH" ]]; then
+      # The runner gives the last entry in GITHUB_PATH the highest priority.
+      printf '\n%s\n' "$path_to_add" >> "$GITHUB_PATH"
+    else
+      profile=$(get_shell_profile)
+      printf -v entry 'export PATH=%q:"$PATH"' "$path_to_add"
+      [ "$(tail -n 1 "$profile" 2>/dev/null)" = "$entry" ] || printf '%s\n' "$entry" | sudo tee -a "$profile" >/dev/null
+    fi
+    [[ "$PATH:" = "$path_to_add:"* ]] || export PATH="$path_to_add:${PATH}"
+    return
+  fi
   [[ "$action" == "verify" && ":$PATH:" == *":$path_to_add:"* ]] && return
   if [[ -n "$GITHUB_PATH" ]]; then
     printf '%s\n%s' "$path_to_add" "$(grep -v "^${path_to_add}$" "$GITHUB_PATH" 2>/dev/null)" > "$GITHUB_PATH"

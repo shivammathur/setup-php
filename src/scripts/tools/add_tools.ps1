@@ -432,7 +432,15 @@ Function Add-ComposerToolHelper() {
       return
     }
     [System.Environment]::SetEnvironmentVariable(($tool.replace('-', '_') + '_bin'), "$scoped_dir\vendor\bin")
-    Add-Path $scoped_dir\vendor\bin
+    if("$prefix$tool" -eq 'phpstan/phpstan') {
+      # Older setup-php profiles alias phpstan to the PHAR batch file.
+      if(Test-Path -LiteralPath "$bin_dir\phpstan.bat") {
+        Set-Content -LiteralPath "$bin_dir\phpstan.bat" -Value "@`"$scoped_dir\vendor\bin\phpstan.bat`" %*"
+      }
+      Add-Path "$scoped_dir\vendor\bin" -Prepend
+    } else {
+      Add-Path "$scoped_dir\vendor\bin"
+    }
     return $log
   }
 }

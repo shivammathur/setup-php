@@ -96,14 +96,20 @@ Function Get-PathFromRegistry {
 Function Add-Path {
   param(
     [string]$PathItem,
-    [switch]$Force
+    [switch]$Force,
+    [switch]$Prepend
   )
-  if(-not($Force) -and "$env:PATH;".contains("$PathItem;")) {
+  if(-not($Force -or $Prepend) -and "$env:PATH;".contains("$PathItem;")) {
     return
   }
   if ($env:GITHUB_PATH) {
     Add-Content $PathItem -Path $env:GITHUB_PATH -Encoding utf8
-    $env:PATH += "$PathItem;"
+    if($Prepend) {
+      $other_paths = $env:PATH -split ';' | Where-Object { $_ -and $_ -ne $PathItem }
+      $env:PATH = (@($PathItem) + @($other_paths) -join ';') + ';'
+    } else {
+      $env:PATH += "$PathItem;"
+    }
   } else {
     $newPath = (Get-ItemProperty -Path 'hkcu:\Environment' -Name PATH).Path.replace("$PathItem;", '')
     $newPath = $PathItem + ';' + $newPath

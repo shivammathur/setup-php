@@ -333,18 +333,24 @@ add_composer_tool_helper() {
     composer global require "$prefix$release" "$composer_args" >/dev/null 2>&1 || return 1
     composer global show "$prefix$tool" 2>&1 | grep -E ^versions | sudo tee /tmp/composer.log >/dev/null 2>&1
   else
-    scoped_dir="$composer_bin/_tools/$tool-$(echo -n "$release" | shasum -a 256 | cut -d ' ' -f 1)"
-    if ! [ -f "$scoped_dir/vendor/autoload.php" ]; then
+    scoped_dir="$composer_bin/_tools/$tool"
+    if [[ ! -f "$scoped_dir/vendor/autoload.php" || ! "$tool_version" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([-+][a-zA-Z0-9.+-]+)?$ ]] ||
+       ! composer show "$prefix$tool" "$tool_version" -d "$scoped_dir" 2>/dev/null | grep '^versions' > /tmp/composer.log; then
+      [ "$tool_version" != latest ] || tool_version='*'
       mkdir -p "$scoped_dir"
-      echo '{}' | tee "$scoped_dir/composer.json" >/dev/null
+      [ -f "$scoped_dir/composer.json" ] || echo '{}' > "$scoped_dir/composer.json"
       if composer show "$prefix$tool" "$tool_version" -d "$scoped_dir" -a 2>&1 | grep -qE '^type *: *composer-plugin' && [ -n "$composer_args" ]; then
         composer config -d "$scoped_dir" --no-plugins allow-plugins."$prefix$tool" true >/dev/null 2>&1
       fi
-      composer require "$prefix$release" -d "$scoped_dir" "$composer_args" >/dev/null 2>&1 || return 1
+      composer require "$prefix$tool:$tool_version" -d "$scoped_dir" --update-with-dependencies ${composer_args:+"$composer_args"} >/dev/null 2>&1 || return 1
+      composer show "$prefix$tool" -d "$scoped_dir" 2>/dev/null | grep '^versions' > /tmp/composer.log
     fi
-    composer show "$prefix$tool" -d "$scoped_dir" 2>&1 | grep -E ^versions | sudo tee /tmp/composer.log >/dev/null 2>&1
     [ -s /tmp/composer.log ] || return 1
     add_path "$scoped_dir"/vendor/bin
+    # Switch the fallback's tool-cache link back to the Composer launcher.
+    if [[ -L "$tool_cache_path_dir/$tool" && "$(readlink "$tool_cache_path_dir/$tool")" = "$scoped_dir/phar/$tool" ]]; then
+      sudo ln -sfn "$scoped_dir/vendor/bin/$tool" "$tool_cache_path_dir/$tool"
+    fi
   fi
 }
 
@@ -372,7 +378,12 @@ add_composer_tool() {
     add_log "$tick" "$tool" "Added $tool $tool_version"
   elif [ -n "$fallback_url" ]; then
     add_log "!" "$tool" "Could not setup $tool using Composer. Falling back to PHAR."
-    add_tool "$fallback_url" "$tool" "$fallback_version_parameter"
+    if [ "$scope" = scoped ]; then
+      # Keep the PHAR private. Only its tool-cache link belongs on the runner PATH.
+      PATH="$scoped_dir/phar:$PATH" tool_path_dir="$scoped_dir/phar" add_tool "$fallback_url" "$tool" "$fallback_version_parameter"
+    else
+      add_tool "$fallback_url" "$tool" "$fallback_version_parameter"
+    fi
   else
     add_log "$cross" "$tool" "Could not setup $tool"
   fi

@@ -403,27 +403,30 @@ Function Add-ComposerToolHelper() {
     }
     return composer global show $prefix$tool 2>&1 | findstr '^versions'
   } else {
-    $release_stream = [System.IO.MemoryStream]::New([System.Text.Encoding]::ASCII.GetBytes($release))
-    $scoped_dir_suffix = (Get-FileHash -InputStream $release_stream -Algorithm sha256).Hash
-    $scoped_dir = "$composer_bin\_tools\$tool-$scoped_dir_suffix"
+    $scoped_dir = "$composer_bin\_tools\$tool"
     $unix_scoped_dir = $scoped_dir.replace('\', '/')
-    if(-not(Test-Path $scoped_dir\vendor\autoload.php)) {
-      New-Item -ItemType Directory -Force -Path $scoped_dir > $null 2>&1
-      Set-Content -Path $scoped_dir\composer.json -Value "{}"
+    $log = if((Test-Path $scoped_dir\vendor\autoload.php) -and $tool_version -match '^v?\d+\.\d+\.\d+([-+][a-zA-Z0-9.+-]+)?$') {
+      composer show $prefix$tool $tool_version -d $unix_scoped_dir 2>$null | findstr '^versions'
+    }
+    if(-not $log) {
+      if($tool_version -eq 'latest') { $tool_version = '*' }
+      if(-not(Test-Path $scoped_dir\composer.json)) {
+        New-Item -ItemType File -Path $scoped_dir\composer.json -Value '{}' -Force >$null
+      }
       if((composer show $prefix$tool $tool_version -d $unix_scoped_dir -a 2>&1 | findstr '^type *: *composer-plugin') -and ($composer_args -ne '')) {
         composer config -d $unix_scoped_dir --no-plugins allow-plugins."$prefix$tool" true >$null 2>&1
       }
-      composer require $prefix$release -d $unix_scoped_dir $composer_args >$null 2>&1
+      composer require "$prefix${tool}:$tool_version" -d $unix_scoped_dir --update-with-dependencies $composer_args >$null 2>&1
       if($LASTEXITCODE -ne 0) {
         return
       }
+      $log = composer show $prefix$tool -d $unix_scoped_dir 2>&1 | findstr '^versions'
     }
-    $log = composer show $prefix$tool -d $unix_scoped_dir 2>&1 | findstr '^versions'
     if(-not $log) {
       return
     }
     [System.Environment]::SetEnvironmentVariable(($tool.replace('-', '_') + '_bin'), "$scoped_dir\vendor\bin")
-    Add-Path $scoped_dir\vendor\bin
+    Add-Path $scoped_dir\vendor\bin -Force:(Test-Path -LiteralPath "$scoped_dir\phar\$tool.bat")
     return $log
   }
 }
@@ -478,6 +481,14 @@ Function Add-ComposerTool() {
     Add-Log $tick $tool "Added $tool $tool_version"
   } elseif($fallback_url) {
     Add-Log "!" $tool "Could not setup $tool using Composer. Falling back to PHAR."
+    if($scope -eq 'scoped') {
+      $bin_dir = "$composer_bin\_tools\$tool\phar"
+      New-Item -ItemType Directory -Path $bin_dir -Force >$null
+      Add-Path $bin_dir -Force
+      $env:PATH = "$bin_dir;$env:PATH"
+      $alias_command = "Set-Alias $tool $tool.bat"
+      Add-ToProfile $current_profile "/C:$alias_command" $alias_command
+    }
     Add-Tool $fallback_url $tool $fallback_version_parameter
   } else {
     Add-Log $cross $tool "Could not setup $tool"

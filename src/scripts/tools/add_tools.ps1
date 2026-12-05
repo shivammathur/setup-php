@@ -403,13 +403,22 @@ Function Add-ComposerToolHelper() {
     }
     return composer global show $prefix$tool 2>&1 | findstr '^versions'
   } else {
+    $scoped_root = $composer_bin
+    $refresh = "$prefix$tool" -eq 'phpstan/phpstan' -and $tool_version -notmatch '^v?\d+\.\d+\.\d+([-+][a-zA-Z0-9.+-]+)?$'
+    if($refresh) {
+      if($env:RUNNER_TEMP) { $scoped_root = $env:RUNNER_TEMP }
+      if($tool_version -eq 'latest') { $tool_version = '*' }
+      $release = "${tool}:$tool_version"
+    }
     $release_stream = [System.IO.MemoryStream]::New([System.Text.Encoding]::ASCII.GetBytes($release))
     $scoped_dir_suffix = (Get-FileHash -InputStream $release_stream -Algorithm sha256).Hash
-    $scoped_dir = "$composer_bin\_tools\$tool-$scoped_dir_suffix"
+    $scoped_dir = "$scoped_root\_tools\$tool-$scoped_dir_suffix"
     $unix_scoped_dir = $scoped_dir.replace('\', '/')
-    if(-not(Test-Path $scoped_dir\vendor\autoload.php)) {
+    if($refresh -or -not(Test-Path $scoped_dir\vendor\autoload.php)) {
       New-Item -ItemType Directory -Force -Path $scoped_dir > $null 2>&1
-      Set-Content -Path $scoped_dir\composer.json -Value "{}"
+      if(-not(Test-Path $scoped_dir\composer.json)) {
+        Set-Content -Path $scoped_dir\composer.json -Value "{}"
+      }
       if((composer show $prefix$tool $tool_version -d $unix_scoped_dir -a 2>&1 | findstr '^type *: *composer-plugin') -and ($composer_args -ne '')) {
         composer config -d $unix_scoped_dir --no-plugins allow-plugins."$prefix$tool" true >$null 2>&1
       }

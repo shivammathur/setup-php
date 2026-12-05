@@ -333,10 +333,17 @@ add_composer_tool_helper() {
     composer global require "$prefix$release" "$composer_args" >/dev/null 2>&1 || return 1
     composer global show "$prefix$tool" 2>&1 | grep -E ^versions | sudo tee /tmp/composer.log >/dev/null 2>&1
   else
-    scoped_dir="$composer_bin/_tools/$tool-$(echo -n "$release" | shasum -a 256 | cut -d ' ' -f 1)"
-    if ! [ -f "$scoped_dir/vendor/autoload.php" ]; then
+    local scoped_root=$composer_bin refresh=false
+    if [[ "$prefix$tool" = phpstan/phpstan && ! "$tool_version" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([-+][a-zA-Z0-9.+-]+)?$ ]]; then
+      scoped_root=${RUNNER_TEMP:-$composer_bin}
+      refresh=true
+      [ "$tool_version" != latest ] || tool_version='*'
+      release="$tool:$tool_version"
+    fi
+    scoped_dir="$scoped_root/_tools/$tool-$(echo -n "$release" | shasum -a 256 | cut -d ' ' -f 1)"
+    if [ "$refresh" = true ] || ! [ -f "$scoped_dir/vendor/autoload.php" ]; then
       mkdir -p "$scoped_dir"
-      echo '{}' | tee "$scoped_dir/composer.json" >/dev/null
+      [ -f "$scoped_dir/composer.json" ] || echo '{}' > "$scoped_dir/composer.json"
       if composer show "$prefix$tool" "$tool_version" -d "$scoped_dir" -a 2>&1 | grep -qE '^type *: *composer-plugin' && [ -n "$composer_args" ]; then
         composer config -d "$scoped_dir" --no-plugins allow-plugins."$prefix$tool" true >/dev/null 2>&1
       fi

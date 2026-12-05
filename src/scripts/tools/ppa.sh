@@ -339,13 +339,27 @@ check_ppa() {
 
 # Function to remove a PPA.
 remove_list() {
-  local ppa=${1-$default_ppa} list ppa_url
+  local ppa=${1-$default_ppa} list ppa_url uri filter
   local -a ppa_urls
   [ -n "$2" ] && ppa_urls=("$2") || ppa_urls=("$lp_ppa/$ppa/ubuntu" "$lpc_ppa/$ppa/ubuntu")
   for ppa_url in "${ppa_urls[@]}"; do
+    uri=$(escape_regex "${ppa_url%/}")
+    [[ "$ppa_url" != //* ]] || uri="https?:$uri"
     while IFS= read -r -d '' list; do
-      sudo rm -f -- "$list" "/tmp/os_lists_refresh_${list##*/}" "${RUNNER_TEMP:-/tmp}/os_lists_${list##*/}" || return 1
-    done < <(grep -lrZ --exclude="${3:-}" -- "$ppa_url" "$list_dir")
+      if [[ "$list" = *.sources ]]; then
+        # Match URIs within one deb822 paragraph, including folded fields.
+        local gap='([[:blank:]]|\r?\n(#[^\n]*\n)*[[:blank:]])'
+        filter='/^[[:space:]]*$/b
+          :stanza
+          $!{N; /\n[[:blank:]]*\r?$/!b stanza;}
+          /(^|\n)[Uu][Rr][Ii][Ss]:'"$gap*([^[:space:]]+$gap+)*$uri"'\/*([[:space:]]|$)/d'
+      else
+        filter="/^[[:blank:]]*deb(-src)?[[:blank:]]+(\\[[^]]*\\][[:blank:]]+)?$uri\\/*([[:space:]]|$)/d"
+      fi
+      sudo sed -Ei "$filter" "$list" || return 1
+      grep -q '[^[:space:]]' "$list" || sudo rm -f -- "$list" || return 1
+      sudo rm -f -- "/tmp/os_lists_refresh_${list##*/}" "${RUNNER_TEMP:-/tmp}/os_lists_${list##*/}" || return 1
+    done < <(grep -FlrZ --include='*.list' --include='*.sources' --exclude="${3:-}" -- "${ppa_url%/}" "$list_dir")
   done
   [[ ! -e "$key_dir/${ppa/\//-}-keyring" ]] || sudo rm -f "$key_dir/${ppa/\//-}-keyring"
 }
@@ -390,7 +404,7 @@ add_list_with_fallback() (
   fi
   local ppa=$1 primary=$2 mirror=$3 key=$4 suite=${5:-$VERSION_CODENAME} components=${6:-main}
   local repo=${ppa_sources[$ID/$ppa]:-$ppa} source stamp request cached_request cached_key index
-  local stage='' old_url old_pattern
+  local stage='' old_url
   [[ -s "$key" || -n "$managed_key" ]] || return 1
   sources_format="$(get_sources_format)"
   source="${repo%%/*}-$ID-${repo#*/}-$suite.$(get_sources_extension "$sources_format")"
@@ -436,8 +450,7 @@ add_list_with_fallback() (
     [ -s "$stage/index" ] || return 1
   fi
   for old_url in "${@:7}"; do
-    old_pattern=$(sed 's/[][\\.^$*]/\\&/g' <<< "${old_url%/}")
-    remove_list "$ppa" "$old_pattern/*\\([[:space:]]\\|$\\)" "$source" || return 1
+    remove_list "$ppa" "$old_url" "$source" || return 1
   done
   [ -n "$stage" ] || return 0
   sudo rm -f "/tmp/os_lists_refresh_$source" || return 1

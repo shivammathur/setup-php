@@ -981,12 +981,20 @@ Set up problem matchers for your `PHP` output by adding this step after the `set
 
 #### PHPUnit
 
-Set up problem matchers for your `PHPUnit` output by adding this step after the `setup-php` step.
+Use the extended PHPUnit matchers to annotate assertion failures, errors, warnings, and notices. Add them after the `setup-php` step and remove them after running PHPUnit.
 
 ```yaml
 - name: Setup problem matchers for PHPUnit
-  run: echo "::add-matcher::${{ runner.tool_cache }}/phpunit.json"
+  run: echo "::add-matcher::${{ runner.tool_cache }}/phpunit-extended.json"
+
+- run: vendor/bin/phpunit
+
+- name: Remove problem matchers for PHPUnit
+  if: always()
+  run: echo "::remove-matcher::${{ runner.tool_cache }}/phpunit-extended.json"
 ```
+
+Workflows using `phpunit.json` get the single assertion-failure matcher and can remove it with `::remove-matcher owner=phpunit::`.
 
 #### PHPStan
 

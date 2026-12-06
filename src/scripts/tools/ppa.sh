@@ -351,29 +351,16 @@ check_ppa() {
 
 # Remove matching entries from one APT file and invalidate its cached refresh.
 remove_list_entry() {
-  local list=$1 ppa_url=$2 uri filter
+  local list=$1 ppa_url=$2 uri target
   [[ -f "$list" ]] && grep -Fq -- "${ppa_url%/}" "$list" || return 0
-  uri=$(escape_regex "${ppa_url%/}")
-  [[ "$ppa_url" != //* ]] || uri="https?:$uri"
   if [[ "$list" = *.sources ]]; then
-    # Match URIs within one deb822 paragraph, including folded fields.
-    local gap='([[:blank:]]|\r?\n(#[^\n]*\n)*[[:blank:]])'
-    local field='^[Uu][Rr][Ii][Ss]:'
-    local match="($field$gap*([^[:space:]]+$gap+)*)$uri\/*"
-    filter='/^[[:space:]]*$/b
-      :stanza
-      $!{N; /\n[[:blank:]]*\r?$/!b stanza;}
-      /'"$match"'([[:space:]]|$)/M!b
-      :remove
-      # Keep the field prefix and any CR at the end of the line.
-      s/'"$match"'([[:blank:]]+|(\r?$))/\1\8/M
-      t remove
-      s/(\n[[:blank:]]+\r?)+\n/\n/g
-      /'"$field$gap*"'[^[:space:]]/M!d'
+    target=$(realpath -- "$list") || return 1
+    sudo perl -i "$(dirname -- "${BASH_SOURCE[0]}")/remove_deb822_uri.pl" "${ppa_url%/}" "$target" || return 1
   else
-    filter="/^[[:blank:]]*deb(-src)?[[:blank:]]+(\\[[^]]*\\][[:blank:]]+)?$uri\\/*([[:space:]]|$)/d"
+    uri=$(escape_regex "${ppa_url%/}")
+    [[ "$ppa_url" != //* ]] || uri="https?:$uri"
+    sudo sed --follow-symlinks -Ei "/^[[:blank:]]*deb(-src)?[[:blank:]]+(\\[[^]]*\\][[:blank:]]+)?$uri\\/*([[:space:]]|$)/d" "$list" || return 1
   fi
-  sudo sed --follow-symlinks -Ei "$filter" "$list" || return 1
   grep -q '[^[:space:]]' "$list" || sudo rm -f -- "$list" || return 1
   sudo rm -f -- "/tmp/os_lists_refresh_${list##*/}" "${RUNNER_TEMP:-/tmp}/os_lists_${list##*/}" || return 1
 }

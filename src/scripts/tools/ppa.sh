@@ -358,10 +358,18 @@ remove_list_entry() {
   if [[ "$list" = *.sources ]]; then
     # Match URIs within one deb822 paragraph, including folded fields.
     local gap='([[:blank:]]|\r?\n(#[^\n]*\n)*[[:blank:]])'
+    local field='^[Uu][Rr][Ii][Ss]:'
+    local match="($field$gap*([^[:space:]]+$gap+)*)$uri\/*"
     filter='/^[[:space:]]*$/b
       :stanza
       $!{N; /\n[[:blank:]]*\r?$/!b stanza;}
-      /(^|\n)[Uu][Rr][Ii][Ss]:'"$gap*([^[:space:]]+$gap+)*$uri"'\/*([[:space:]]|$)/d'
+      /'"$match"'([[:space:]]|$)/M!b
+      :remove
+      # Keep the field prefix and any CR at the end of the line.
+      s/'"$match"'([[:blank:]]+|(\r?$))/\1\8/M
+      t remove
+      s/(\n[[:blank:]]+\r?)+\n/\n/g
+      /'"$field$gap*"'[^[:space:]]/M!d'
   else
     filter="/^[[:blank:]]*deb(-src)?[[:blank:]]+(\\[[^]]*\\][[:blank:]]+)?$uri\\/*([[:space:]]|$)/d"
   fi

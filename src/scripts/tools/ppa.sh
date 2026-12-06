@@ -349,16 +349,72 @@ check_ppa() {
   check_lists "$ppa" "$primary_pattern" "$secondary_pattern" || return 1
 }
 
+# Filter a deb822 file one stanza at a time, preserving comments, spacing and line endings.
+filter_deb822_uris() {
+  local target_pattern=$1 line stanza='' in_uris=false removed=false kept=false
+  local prefix rest entry uri indent word='^([[:blank:]]*)([^[:space:]]+)[[:blank:]]*'
+  local -a lines
+  mapfile lines || return 1
+  # The empty line also flushes a final stanza without a trailing newline.
+  for line in "${lines[@]}" ''; do
+    if [[ "$line" =~ ^[[:space:]]*$ ]]; then
+      if ! "$removed" || "$kept"; then
+        printf '%s' "$stanza" "$line" || return 1
+      fi
+      stanza='' in_uris=false removed=false kept=false
+      continue
+    fi
+
+    case "${line,,}" in
+      uris:*) in_uris=true; prefix="${line%%:*}:" ;;
+      [[:blank:]]*) prefix='' ;;  # Continuation of the current field.
+      '#'*) stanza+="$line"; continue ;;
+      *) in_uris=false ;;
+    esac
+    if "$in_uris"; then
+      rest=${line#"$prefix"}
+      line=$prefix
+      # Keep each surviving URI with its original whitespace.
+      while [[ "$rest" =~ $word ]]; do
+        entry=${BASH_REMATCH[0]}
+        indent=${BASH_REMATCH[1]}
+        uri=${BASH_REMATCH[2]}
+        rest=${rest#"$entry"}
+        if [[ "$uri" =~ $target_pattern ]]; then
+          removed=true
+          line+="$indent"
+        else
+          kept=true
+          line+="$entry"
+        fi
+      done
+      line+="$rest"
+      [[ "$line" =~ ^[[:space:]]*$ ]] && continue
+    fi
+    stanza+="$line"
+  done
+}
+
+# Replace the symlink target only after the complete filtered file is ready.
+remove_deb822_uri() (
+  local path temp
+  path=$(realpath -- "$1") || return 1
+  temp=$(sudo mktemp "$path.XXXXXXXX") || return 1
+  trap 'sudo rm -f -- "$temp"' EXIT
+  filter_deb822_uris "$2" < "$path" | sudo tee "$temp" >/dev/null
+  (( PIPESTATUS[0] == 0 && PIPESTATUS[1] == 0 )) || return 1
+  sudo cp --attributes-only --preserve=mode,ownership -- "$path" "$temp" && sudo mv -fT -- "$temp" "$path"
+)
+
 # Remove matching entries from one APT file and invalidate its cached refresh.
 remove_list_entry() {
-  local list=$1 ppa_url=$2 uri target
+  local list=$1 ppa_url=$2 uri
   [[ -f "$list" ]] && grep -Fq -- "${ppa_url%/}" "$list" || return 0
+  uri=$(escape_regex "${ppa_url%/}")
+  [[ "$ppa_url" != //* ]] || uri="https?:$uri"
   if [[ "$list" = *.sources ]]; then
-    target=$(realpath -- "$list") || return 1
-    sudo perl -i "$(dirname -- "${BASH_SOURCE[0]}")/remove_deb822_uri.pl" "${ppa_url%/}" "$target" || return 1
+    remove_deb822_uri "$list" "^$uri/*$" || return 1
   else
-    uri=$(escape_regex "${ppa_url%/}")
-    [[ "$ppa_url" != //* ]] || uri="https?:$uri"
     sudo sed --follow-symlinks -Ei "/^[[:blank:]]*deb(-src)?[[:blank:]]+(\\[[^]]*\\][[:blank:]]+)?$uri\\/*([[:space:]]|$)/d" "$list" || return 1
   fi
   grep -q '[^[:space:]]' "$list" || sudo rm -f -- "$list" || return 1

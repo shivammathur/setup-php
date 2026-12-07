@@ -715,6 +715,13 @@ export async function getData(
     }
   }
   config = {...config, ...overrides};
+  if (
+    checksum_data.checksum &&
+    config.type === 'composer' &&
+    config.fallback?.type === 'phar'
+  ) {
+    config = {...config, ...config.fallback};
+  }
   const github = 'https://github.com';
   const domain = config.domain ?? github;
   const data: ToolData = {

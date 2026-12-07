@@ -353,11 +353,11 @@ Function Add-Tool() {
     $bat_content = @()
     $bat_content += "@ECHO off"
     $bat_content += "setlocal DISABLEDELAYEDEXPANSION"
-    $bat_content += "SET BIN_TARGET=%~dp0/" + $tool
-    $bat_content += "php %BIN_TARGET% %*"
+    $bat_content += 'php "%~dp0' + $tool + '" %*'
     Set-Content -Path $bin_dir\$tool.bat -Value $bat_content
     Add-ToolsHelper $tool
-    Add-ToProfile $current_profile $tool "New-Alias $tool $bin_dir\$tool.bat" >$null 2>&1
+    $launcher = "$bin_dir\$tool.bat".Replace("'", "''")
+    Add-ToProfile $current_profile $tool "New-Alias $tool '$launcher'" >$null 2>&1
     $tool_version = Get-ToolVersion $tool $ver_param
     Add-Log $tick $tool "Added $tool $tool_version"
   } else {

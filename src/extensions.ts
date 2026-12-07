@@ -152,6 +152,7 @@ export async function addExtensionWindows(
       // match 5.3ioncube...8.5ioncube
       // match 7.0phalcon3...7.3phalcon3, 7.2phalcon4...7.4phalcon4, and 7.4phalcon5...8.4phalcon5
       // match 7.1pecl_http...8.5pecl_http and 7.1http...8.5http
+      // match unversioned http and pecl_http on 8.6 because Add-Http installs the latest release
       // match 7.0zephir_parser...8.5zephir_parser
       case /^(5\.[3-6]|7\.[0-4]|8\.[0-6])blackfire(-\d+\.\d+\.\d+)?$/.test(
         version_extension
@@ -164,6 +165,7 @@ export async function addExtensionWindows(
         version_extension
       ):
       case /^(7\.[1-4]|8\.[0-5])(pecl_)?http/.test(version_extension):
+      case /^8\.6(pecl_)?http$/.test(version_extension):
       case /(?<!5\.[3-6])(pdo_)?sqlsrv$/.test(version_extension):
       case /^(7\.[0-4]|8\.[0-5])zephir_parser(-v?\d+\.\d+\.\d+)?$/.test(
         version_extension

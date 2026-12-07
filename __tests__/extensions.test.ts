@@ -23,6 +23,10 @@ describe('Extension tests', () => {
     ${'pdo_ibm'}                                 | ${'7.4'} | ${'Add-Ibm pdo_ibm'}
     ${'pecl_http'}                               | ${'7.4'} | ${'Add-Http'}
     ${'http'}                                    | ${'8.5'} | ${'Add-Http'}
+    ${'http'}                                    | ${'8.6'} | ${'Add-Http http'}
+    ${'pecl_http'}                               | ${'8.6'} | ${'Add-Http pecl_http'}
+    ${'pecl_http-4.3.1'}                         | ${'8.6'} | ${'Add-Extension pecl_http stable 4.3.1'}
+    ${'http'}                                    | ${'8.7'} | ${'Add-Extension http'}
     ${'pdo_sqlsrv'}                              | ${'7.4'} | ${'Add-Sqlsrv pdo_sqlsrv'}
     ${'phalcon3'}                                | ${'7.2'} | ${'Add-Phalcon phalcon3'}
     ${'phalcon4'}                                | ${'7.4'} | ${'Add-Phalcon phalcon4'}

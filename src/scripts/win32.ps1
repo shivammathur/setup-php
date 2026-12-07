@@ -431,7 +431,6 @@ $extra_version = ""
 if($version -eq 'pre') {
   if($null -ne $installed) {
     $version = $installed.MajorMinorVersion
-    $env:update = 'false'
   } else {
     Add-Log $cross "PHP" "No pre-installed PHP version found"
     Write-Error "No pre-installed PHP version found" -ErrorAction Stop
@@ -454,7 +453,7 @@ if ($null -eq $installed -or -not("$($installed.Version).".StartsWith(($version 
     Add-PhpConfig
   } catch { }
 } else {
-  if($env:update -eq 'true') {
+  if($env:update -ne 'false' -or $env:DEBUG -eq 'true' -or $ts) {
     Update-Php $php_dir >$null 2>&1
     $status = "Updated to"
   } else {

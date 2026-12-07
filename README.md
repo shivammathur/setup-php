@@ -45,7 +45,6 @@ Setup PHP with required extensions, php.ini configuration, code-coverage support
   - [Debug Build Setup](#debug-build-setup)
   - [Thread Safe Setup](#thread-safe-setup)
   - [ASAN Build Setup](#asan-build-setup)
-  - [Force Update Setup](#force-update-setup)
   - [Verbose Setup](#verbose-setup)
   - [Multi-Arch Setup](#multi-arch-setup)
   - [Self Hosted Setup](#self-hosted-setup)
@@ -109,7 +108,7 @@ Both `GitHub-hosted` and `self-hosted` runners are supported by `setup-php` on t
 
 - Refer to the [self-hosted setup](#self-hosted-setup) to use the action on self-hosted runners.
 - Operating systems based on the above Ubuntu and Debian versions are also supported on a best effort basis.
-- If the requested PHP version is pre-installed, `setup-php` switches to it, otherwise it installs the PHP version.
+- By default, `setup-php` installs or updates the requested PHP version to the latest available patch release.
 
 ## :tada: PHP Support
 
@@ -438,7 +437,7 @@ Disable coverage for these reasons:
 - Accepts `highest` or `latest` to set up the latest stable PHP version.
 - Accepts `nightly` to set up a nightly build of the next PHP release (`8.7`).
 - Accepts `master` to set up a nightly build from the master branch of PHP (`8.7`).
-- Accepts `pre-installed` to set up the highest pre-installed PHP version. You can combine this with `update: true` to update the pre-installed PHP version.
+- Accepts `pre-installed` to update the runner’s installed PHP series to its latest available patch release.
 - Accepts the format `d.x`, where `d` is the major version. For example `5.x`, `7.x` and `8.x`.
 - See [PHP support](#tada-php-support) for the supported PHP versions.
 - If not specified, it looks for the following in order:
@@ -541,10 +540,8 @@ On GitHub Actions you can assign the `setup-php` step an `id`, you can use the s
 
 #### `update` (optional)
 
-- Specify to update PHP on the runner to the latest patch version.
-- Accepts `true` and `false`.
-- By default, it is set to `false`.
-- See [force update setup](#force-update-setup) for more info.
+- Updates the requested PHP series to its latest available patch release on Linux, macOS, and Windows, including when `php-version` is set to `pre-installed`.
+- The default update is set to `true`.
 
 #### `verbose` (optional)
 
@@ -707,23 +704,6 @@ Set a variable in the setup step's `env` to override its default for the rest of
 
 > [!NOTE]
 > - ASAN builds have a performance overhead due to the instrumentation, so they are recommended for testing and debugging only.
-
-### Force Update Setup
-
-> Update to the latest patch of PHP versions.
-
-- Pre-installed PHP versions are not updated to their latest patch release by default.
-- If `ppa:ondrej/php` is missing on the Ubuntu GitHub environment, the PHP version is updated to the latest patch release.
-- You can specify the `update` environment variable to `true` for updating to the latest release.
-
-```yaml
-- name: Setup PHP with latest versions
-  uses: shivammathur/setup-php@v2
-  with:
-    php-version: '8.5'
-  env:
-    update: true # specify true or false
-```
 
 ### Verbose Setup
 

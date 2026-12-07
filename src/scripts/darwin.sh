@@ -288,9 +288,8 @@ self_hosted_helper() {
 setup_php() {
   step_log "Setup PHP"
   php_config="$(command -v php-config 2>/dev/null)"
-  update=true
   check_pre_installed
-  existing_version=$([ "$(uname -m)" != "x86_64" ] && get_brewed_php || echo false)
+  existing_version=$([[ "$update" = false || "$(uname -m)" != "x86_64" ]] && get_brewed_php || echo false)
   status="Found"
   if [[ "$version" =~ ${old_versions:?} ]]; then
     run_script "php5-darwin" "${version/./}" >/dev/null 2>&1

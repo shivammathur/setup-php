@@ -79,6 +79,10 @@ check_builds_cache_runner() {
 
 # Function to configure environment for ASAN builds.
 configure_asan() {
+  if [[ "$version" = pre ]]; then
+    add_log "$cross" "PHP" "Pre-installed PHP version is not ASan, please specify a PHP version to setup ASan PHP"
+    exit 1
+  fi
   use_builds_cache=false
   update=true
   add_env ASAN_OPTIONS "${ASAN_OPTIONS:-detect_leaks=0}"

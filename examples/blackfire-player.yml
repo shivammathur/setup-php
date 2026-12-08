@@ -35,13 +35,25 @@ jobs:
           coverage: none
 
       - name: Start local endpoint
-        run: |
-          php -S 127.0.0.1:8080 > "$RUNNER_TEMP/blackfire-player.log" 2>&1 &
-          sleep 5
+        id: server
+        background: true
+        run: php -S 127.0.0.1:8080
 
       - name: Validate scenario
         run: blackfire-player validate scenario.bkf
 
+      - name: Wait for the web server
+        run: |
+          for _ in {1..15}; do
+            nc -z 127.0.0.1 8080 && exit 0
+            sleep 1
+          done
+          echo "Web server did not start" >&2
+          exit 1
+
       # Refer to https://docs.blackfire.io/builds-cookbooks/player
       - name: Play the scenario
         run: blackfire-player run scenario.bkf --endpoint=http://127.0.0.1:8080
+
+      - name: Stop the web server
+        cancel: server

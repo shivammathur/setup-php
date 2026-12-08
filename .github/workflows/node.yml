@@ -47,19 +47,27 @@ jobs:
         run: npm install
 
       - name: Prettier Format Check
+        background: true
         run: npm run format-check
 
       - name: ESLint Check
-        run: npm run lint
+        background: true
+        run: npm run lint -- --no-fix
 
       - name: TypeScript Check
+        background: true
         run: npm run typecheck
 
       - name: Run tests
+        background: true
         run: npm test
 
       - name: Run npm audit
+        background: true
         run: npm audit
+
+      - name: Wait for checks
+        wait-all:
 
       - name: Send Coverage
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1

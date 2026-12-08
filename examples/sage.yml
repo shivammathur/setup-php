@@ -15,16 +15,21 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Setup Node.js
+        background: true
         uses: actions/setup-node@v5
         with:
           node-version: ${{ matrix.node-versions }}
 
       # Docs: https://github.com/shivammathur/setup-php
       - name: Setup PHP
+        background: true
         uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php-versions }}
           extensions: mbstring
+
+      - name: Wait for Node.js and PHP
+        wait-all:
 
       - name: Check node versions
         run: node -v
@@ -53,10 +58,15 @@ jobs:
           restore-keys: ${{ runner.os }}-composer-
 
       - name: Install yarn dependencies
+        background: true
         run: yarn install --frozen-lockfile --non-interactive
 
       - name: Install Composer dependencies
+        background: true
         run: composer install --no-progress --prefer-dist --optimize-autoloader
+
+      - name: Wait for dependencies
+        wait-all:
 
       - name: Yarn build
         run: yarn build

@@ -77,6 +77,7 @@ jobs:
           ini-values: post_max_size=256M, short_open_tag=On, date.timezone=Asia/Kolkata
 
       - name: Testing PHP version
+        background: true
         env:
           EXPECTED_PHP_VERSION: ${{ matrix.php-versions || env.default-php-version }}
         run: |
@@ -84,10 +85,12 @@ jobs:
           php -r '$expected = getenv("EXPECTED_PHP_VERSION"); if(strpos(phpversion(), $expected) === false) {throw new Exception("Wrong PHP version Installed");}'
 
       - name: Testing Composer version
+        background: true
         run: |
           composer -V
           php -r "if(strpos(@exec('composer -V'), 'Composer version') === false) {throw new Exception('Composer not found');}"
       - name: Testing Extensions
+        background: true
         run: |
           php -m
           php -r "if(! extension_loaded('gd')) {throw new Exception('gd not found');}"
@@ -95,6 +98,7 @@ jobs:
           php -r "if(! extension_loaded('Xdebug')) {throw new Exception('Xdebug not found');}"
           php -r "if(phpversion()>=7.1 && ! extension_loaded('pcov')) {throw new Exception('PCOV not found');}"
       - name: Testing ini values
+        background: true
         run: |
           php -r "if(ini_get('memory_limit')!='-1') {throw new Exception('memory_limit not disabled');}"
           php -r "if(ini_get('post_max_size')!='256M') {throw new Exception('post_max_size not added');}"

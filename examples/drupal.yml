@@ -41,9 +41,9 @@ jobs:
 
       - name: Install Composer dependencies
         run: |
-          if [ "${{ matrix.php-versions }}" = "8.3" ]; then
-            composer require --dev drupal/core-dev:11.2.10 doctrine/instantiator:^2.0.0 --no-interaction --no-update
-            composer update drupal/core-dev doctrine/instantiator --with-all-dependencies --no-interaction --no-progress --prefer-dist --optimize-autoloader
+          if [ -f composer.lock ] && ! composer check-platform-reqs --lock; then
+            # Resolve for this PHP version while preserving compatible locked packages.
+            composer update --minimal-changes --no-interaction --no-progress --prefer-dist --optimize-autoloader
           else
             composer install --no-interaction --no-progress --prefer-dist --optimize-autoloader
           fi
@@ -52,8 +52,22 @@ jobs:
         run: mkdir -p web/sites/default/files "$BROWSERTEST_OUTPUT_DIRECTORY"
 
       - name: Start Drupal web server
-        run: php -S 127.0.0.1:8080 -t web >/tmp/php-server.log 2>&1 &
+        id: server
+        background: true
+        run: php -S 127.0.0.1:8080 -t web
+
+      - name: Wait for the web server
+        run: |
+          for _ in {1..15}; do
+            nc -z 127.0.0.1 8080 && exit 0
+            sleep 1
+          done
+          echo "Web server did not start" >&2
+          exit 1
 
       - name: Test with phpunit
         # Adjust the test path to match your custom modules or themes.
         run: vendor/bin/phpunit -c web/core web/modules/custom
+
+      - name: Stop the web server
+        cancel: server

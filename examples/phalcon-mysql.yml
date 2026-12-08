@@ -76,10 +76,32 @@ jobs:
         env:
           DB_PORT: ${{ job.services.mysql.ports['3306'] }}
 
-      - name: Run Tests
-        run: |
-          (cd public && nohup php -S $CODECEPTION_URL:$CODECEPTION_PORT > phalcon.log 2>&1 &)
-          vendor/bin/codecept build
-          vendor/bin/codecept run
+      - name: Start the web server
+        id: server
+        background: true
+        working-directory: public
+        run: php -S "$CODECEPTION_URL:$CODECEPTION_PORT"
         env:
           DB_PORT: ${{ job.services.mysql.ports['3306'] }}
+
+      - name: Build Codeception tests
+        run: vendor/bin/codecept build
+        env:
+          DB_PORT: ${{ job.services.mysql.ports['3306'] }}
+
+      - name: Wait for the web server
+        run: |
+          for _ in {1..15}; do
+            nc -z "$CODECEPTION_URL" "$CODECEPTION_PORT" && exit 0
+            sleep 1
+          done
+          echo "Web server did not start" >&2
+          exit 1
+
+      - name: Run Tests
+        run: vendor/bin/codecept run
+        env:
+          DB_PORT: ${{ job.services.mysql.ports['3306'] }}
+
+      - name: Stop the web server
+        cancel: server

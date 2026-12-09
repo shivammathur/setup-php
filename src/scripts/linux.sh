@@ -80,9 +80,9 @@ add_pdo_extension() {
   fi
 }
 
-# Function to check if a package exists
+# Function to check for a package candidate, optionally matching its architecture.
 check_package() {
-  apt-cache policy "$1" 2>/dev/null | grep -q 'Candidate'
+  apt-cache show --no-all-versions "$1" 2>/dev/null | grep -q "^Architecture: ${2:-.*}$"
 }
 
 # Function to filter out installed packages

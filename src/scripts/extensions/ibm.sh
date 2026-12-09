@@ -46,7 +46,7 @@ add_ibm_libxml2_link() {
 
 # Function to install IBM Db2 CLI driver.
 add_cli_driver() {
-  local os arch archive url tmp libs library=libdb2.so.1
+  local os arch archive url fallback_url tmp libs library=libdb2.so.1
   local curl_opts=("${curl_opts[@]}" --connect-timeout 10 --retry 2)
   os=$(uname -s)
   [ "$os" = "Darwin" ] && library=libdb2.dylib
@@ -56,8 +56,9 @@ add_cli_driver() {
   arch=$(uname -m)
   archive=$(get_cli_archive "$os" "$arch") || return 1
   url="https://public.dhe.ibm.com/ibmdl/export/pub/software/data/db2/drivers/odbc_cli/$archive"
+  fallback_url="https://download.boulder.ibm.com/ibmdl/export/pub/software/data/db2/drivers/odbc_cli/$archive"
   tmp=/tmp/$archive
-  get -q -n "$tmp" "$url" || return 1
+  get -q -n "$tmp" "$url" "$fallback_url" || return 1
   sudo mkdir -p "$ibm_home" || return 1
   sudo tar -xzf "$tmp" -C "$ibm_home" || return 1
   sudo rm -f "$tmp"

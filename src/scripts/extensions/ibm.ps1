@@ -21,7 +21,7 @@ Function Add-IbmCli() {
     $suffix = if ($arch -eq 'x86') { 'nt32' } else { 'ntx64' }
     $archive = "$suffix`_odbc_cli.zip"
     $destination = "$ENV:RUNNER_TOOL_CACHE\ibm_cli.zip"
-    Get-File -Url "https://public.dhe.ibm.com/ibmdl/export/pub/software/data/db2/drivers/odbc_cli/$archive" -OutFile $destination > $null 2>&1
+    Get-File -Url "https://public.dhe.ibm.com/ibmdl/export/pub/software/data/db2/drivers/odbc_cli/$archive" -FallbackUrl "https://download.boulder.ibm.com/ibmdl/export/pub/software/data/db2/drivers/odbc_cli/$archive" -OutFile $destination > $null 2>&1
     Expand-Archive -Path $destination -DestinationPath $php_dir -Force > $null 2>&1
   }
   $env:IBM_DB_HOME = $cliPath

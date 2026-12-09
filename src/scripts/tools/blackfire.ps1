@@ -1,7 +1,7 @@
 # Function to add blackfire cli.
 Function Add-Blackfire() {
   $arch_name ='amd64'
-  if(-not([Environment]::Is64BitOperatingSystem) -or $version -lt '7.0') {
+  if(-not([Environment]::Is64BitOperatingSystem)) {
     $arch_name = '386'
   }
   $cli_version = (Invoke-RestMethod https://blackfire.io/api/v1/releases).cli

@@ -108,6 +108,10 @@ Function Add-Extension {
   $extension_backup = ''
   $restore_startup_errors = $false
   try {
+    # These Windows builds import php_sockets.dll and need it loaded first.
+    if ($extension -in @('ev', 'event', 'uv')) {
+      Add-Extension sockets
+    }
     $deps_dir = "$ext_dir\$extension-vc$($installed.VCVersion)-$arch"
     New-Item $deps_dir -Type Directory -Force > $null 2>&1
     if ($extension -eq 'imagick' -and $version -eq '5.4') {

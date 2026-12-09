@@ -19,6 +19,7 @@ set_cubrid_repo() {
 set_cubrid_branch() {
   case "${version:?}" in
     5.[3-6]) cubrid_branch="RB-9.3.0";;
+    7.*) cubrid_branch="v11.2.0.0002";;
     *) cubrid_branch="develop";;
   esac
 }

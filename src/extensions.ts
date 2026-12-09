@@ -149,6 +149,7 @@ export async function addExtensionWindows(
       // match 5.3blackfire...8.6blackfire
       // match 5.3blackfire-(semver)...8.6blackfire-(semver)
       // match ibm_db2, pdo_ibm, pdo_oci and oci8
+      // match imagick on PHP 5.3 through 7.0, including versions and stability
       // match 5.3ioncube...8.5ioncube
       // match 7.0phalcon3...7.3phalcon3, 7.2phalcon4...7.4phalcon4, and 7.4phalcon5...8.4phalcon5
       // match 7.1pecl_http...8.5pecl_http and 7.1http...8.5http
@@ -160,6 +161,7 @@ export async function addExtensionWindows(
       case /^ibm_db2$|^pdo_ibm$|^pdo_oci$|^oci8$|^pdo_firebird$/.test(
         extension
       ):
+      case /^(5\.[3-6]|7\.0)imagick(-[\w.]+)?$/.test(version_extension):
       case /^(5\.[3-6]|7\.[0-4]|8\.[0-5])ioncube$/.test(version_extension):
       case /^7\.[0-3]phalcon3$|^7\.[2-4]phalcon4$|^(7\.4|8\.[0-4])phalcon5?$/.test(
         version_extension

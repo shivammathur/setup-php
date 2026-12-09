@@ -9,4 +9,8 @@ patch_couchbase() {
     sed -i.bak '/^#include <utility>/i#include <algorithm>' "$query_index_manager"
   fi
   rm -f "$operation_queue.bak" "$query_index_manager.bak"
+  if [ -f src/php_couchbase.cxx ] && [[ $(printf '%s\n%s\n' "${version:?}" "8.6" | sort -V | head -n1) == "8.6" ]]; then
+    sed -i.bak 's/zend_parse_parameters_none_throw/zend_parse_parameters_none/g' src/php_couchbase.cxx
+    rm -f src/php_couchbase.cxx.bak
+  fi
 }

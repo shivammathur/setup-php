@@ -170,6 +170,9 @@ Function Add-Extension {
         if ($version -match '8.[1-4]' -and $stability -eq 'stable') {
           $minimumStability = 'snapshot'
         }
+        if ($extension -eq 'msgpack' -and $version -match '^5\.[3-6]$' -and -not $PSBoundParameters.ContainsKey('stability')) {
+          $minimumStability = 'beta'
+        }
         $maximumStability = if ($extension_version -eq '') { 'stable' } else { $stability }
 
         $params = @{ Extension = $extension; MinimumStability = $minimumStability; MaximumStability = $maximumStability; Path = $php_dir; AdditionalFilesPath = $deps_dir; NoDependencies = $true }

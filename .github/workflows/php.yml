@@ -48,7 +48,7 @@ jobs:
 
       - name: Setup cache environment
         id: cache-env
-        uses: shivammathur/cache-extensions@886a7416742ec6a20e8496291510ba779145e740 # v1
+        uses: shivammathur/cache-extensions@cb2df502df4599994a023b39d076065460f6b007 # v1
         with:
           php-version: ${{ matrix.php-versions || env.default-php-version }}
           extensions: ${{ env.extensions }}

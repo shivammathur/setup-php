@@ -110,16 +110,6 @@ Function Add-Extension {
   try {
     $deps_dir = "$ext_dir\$extension-vc$($installed.VCVersion)-$arch"
     New-Item $deps_dir -Type Directory -Force > $null 2>&1
-    if ($extension -eq 'imagick' -and $version -eq '5.4') {
-      $vcList = Get-VcList -Export All | Where-Object { $_.Release -eq '2008' -and $_.Architecture -eq $arch }
-      $vcList | Save-VcRedist -Path $env:RUNNER_TEMP > $null
-      $vcList | Install-VcRedist -Path $env:RUNNER_TEMP > $null
-      if ($extension_version -eq '' -and -not (Test-Path "$deps_dir\IM_MOD_RL_png_.dll")) {
-        Get-File -Url https://downloads.php.net/~windows/pecl/deps/archives/ImageMagick-6.8.9-1-vc9-x86.zip -OutFile "$env:RUNNER_TEMP\imagick.zip"
-        Expand-Archive -Path "$env:RUNNER_TEMP\imagick.zip" -DestinationPath "$env:RUNNER_TEMP\imagick" -Force
-        Copy-Item "$env:RUNNER_TEMP\imagick\bin\*.dll" $deps_dir -Force
-      }
-    }
     $cached = $extension_version -ne '' -and (Test-Path "$ext_dir\$extension-$extension_version")
     $extension_info = $null
     if(-not $cached) {

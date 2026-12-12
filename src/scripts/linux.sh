@@ -333,6 +333,10 @@ setup_php() {
     exit 1
   fi
   ext_dir="/usr/$(grep -Po "extension_dir=..[^/]*/\K[^'\"]*" "$php_config")"
+  if [[ "$ts" = zts && "${ext_dir%-asan}" != *-zts ]] || [[ -n "$asan" && "$ext_dir" != *-asan ]]; then
+    add_log "$cross" "PHP" "Could not setup the requested PHP $version build"
+    exit 1
+  fi
   ini_dir="$(php_ini_path)"
   scan_dir="$ini_dir"/conf.d
   pecl_file="$scan_dir"/99-pecl.ini

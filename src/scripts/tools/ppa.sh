@@ -77,7 +77,7 @@ update_lists() {
     if [[ -n "${options[key_url]:-}" ]]; then
       status_file="/tmp/os_lists_refresh_${list##*/}"
       if [[ -z "$force" && "${runner:-}" != self-hosted && -s "${options[keyring]:-}" && ! "${options[keyring]}" -nt "$status_file" ]]; then
-        cmp -s "$list" "$status_file" && return 0
+        cmp -s "$list" "$status_file" && packages_index "$list" "$status_token" >/dev/null && return 0
       fi
     else
       hash_cmd="$(command -v sha256sum || command -v shasum)"
@@ -90,12 +90,16 @@ update_lists() {
   elif [ -e "$list_file" ] && grep -Eq '^deb |^Types: *deb' "$list_file"; then
     list="$list_file"
   fi
-  if [[ -n "$force" || -n "${options[key_url]:-}" || ! -e "$status_file" ]]; then
+  if [[ -n "$force" || -n "${options[key_url]:-}" || ! -e "$status_file" ]] ||
+     { [[ -n "$ppa" ]] && ! packages_index "$list" "$status_token" >/dev/null; }; then
     local output
     if ! output=$(LC_ALL=C update_lists_helper "$list" 2>&1); then
       printf '%s\n' "$output" >&2
       [[ -n "${options[key_url]:-}" && "$output" =~ $missing_key ]] || return 1
       retry_repository_key "$ppa" "$list" "${BASH_REMATCH[2]}" "$rotated_key" "$4" || return 1
+    fi
+    if [[ -n "$ppa" && -z "$force" ]]; then
+      packages_index "$list" "$status_token" >/dev/null || return 1
     fi
     if [[ -n "${options[key_url]:-}" ]]; then
       [[ -n "$force" || "${runner:-}" = self-hosted ]] || cp "$list" "$status_file"
@@ -129,59 +133,11 @@ get_sources_extension() {
   [ "$1" = "deb822" ] && echo "sources" || echo "list"
 }
 
-# Function to escape regex special characters.
-escape_regex() {
-  printf '%s' "$1" | sed -e 's/[][\.^$*+?{}()|\/]/\\&/g'
-}
-
 # Function to merge two components strings.
 merge_components() {
   local out=() t
   for t in $1 $2; do [[ $t && " ${out[*]} " != *" $t "* ]] && out+=("$t"); done
   printf '%s\n' "${out[*]}"
-}
-
-# Function to merge components from a file.
-merge_components_from_file() {
-  local path=$1
-  local incoming=$2
-  local current=
-  if [ -n "$path" ] && [ -e "$path" ]; then
-    if grep -Eq '^Components:' "$path"; then
-      current="$(grep -E '^Components:' "$path" | head -n 1 | cut -d ':' -f 2 | xargs)"
-    else
-      current="$(sed -E -n 's/^deb[[:space:]]+(\[[^]]*\][[:space:]]+)?[^[:space:]]+[[:space:]]+[^[:space:]]+[[:space:]]+//p' "$path" | head -n 1 | xargs)"
-    fi
-  fi
-  local merged
-  merged="$(merge_components "$current" "$incoming")"
-  if [[ -z "$merged" || ( "$merged" = "$current" && "${3:-}" != --all ) ]]; then
-    return 1
-  fi
-  printf '%s\n' "$merged"
-}
-
-# Function to get repo patterns based on format.
-get_repo_patterns() {
-  local list_format=$1
-  local ppa_url=$2
-  local package_dist=$3
-  local branches=$4
-  local escaped_url
-  local escaped_dist
-  local escaped_branches
-  escaped_url="$(escape_regex "$ppa_url")"
-  escaped_dist="$(escape_regex "$package_dist")"
-  escaped_branches="$(escape_regex "$branches")"
-  local deb_primary="^deb[[:space:]]+(\\[[^]]*\\][[:space:]]+)?${escaped_url}[[:space:]]+${escaped_dist}[[:space:]]"
-  local deb_secondary="^deb[[:space:]]+(\\[[^]]*\\][[:space:]]+)?${escaped_url}[[:space:]]+${escaped_dist}[[:space:]]+.*${escaped_branches}([[:space:]]|$)"
-  local deb822_primary="^URIs: ${escaped_url}$"
-  local deb822_secondary="^Suites: ${escaped_dist}$"
-  if [ "$list_format" = "deb822" ]; then
-    printf '%s|%s\n' "$deb822_primary" "$deb822_secondary"
-  else
-    printf '%s|%s\n' "$deb_primary" "$deb_secondary"
-  fi
 }
 
 # Function to get fingerprint from an Ubuntu PPA.
@@ -252,36 +208,46 @@ add_key() (
   return 1
 )
 
-# Function to handle existing list files.
-handle_existing_list() {
-  local ppa=$1
-  local list_format=$2
-  local branches=$3
-  local merged_components
-  if [ -z "$check_lists_file" ]; then
-    echo "Repository $ppa ($branches) already exists" && return 1
-  fi
-  if merged_components="$(merge_components_from_file "$check_lists_file" "$branches")"; then
-    printf '%s\n' "$merged_components" && return 0
-  fi
-  if [[ "$list_format" = "deb822" && "$check_lists_file" = *.list ]]; then
-    printf '%s\n' "$branches" && return 0
-  fi
-  echo "Repository $ppa ($branches) already exists" && return 1
-}
-
-# Read enabled source-package components from the dedicated source files.
-get_source_components() {
-  local suite=$1 file targets components=
-  shift
-  for file in "$@"; do
-    [[ -f "$file" ]] || continue
-    grep -Fq deb-src "$file" || continue
-    targets=$(apt-get -o Dir::Etc::sourcelist="$file" -o Dir::Etc::sourceparts=- indextargets --no-release-info \
-      --format "\$(COMPONENT)" 'Identifier: Sources' "Release: $suite") || return 1
-    components=$(merge_components "$components" "$targets")
-  done
-  printf '%s\n' "$components"
+# APT identifies .list lines and .sources stanzas by number. Keep unrelated entries.
+stage_source_removal() {
+  local file=$1 keep=$2 targets entry url suite type component remove=' ' other='' mirror=${options[mirror]:-$mirror_url}
+  targets=$(apt-get -o Dir::Etc::sourcelist="$file" -o Dir::Etc::sourceparts=- indextargets --no-release-info \
+    --format "\$(SOURCESENTRY) \$(REPO_URI) \$(RELEASE) \$(IDENTIFIER) \$(COMPONENT)") || return 1
+  while read -r entry url suite type component; do
+    [[ -n "$entry" ]] || continue
+    entry=${entry##*:}
+    url=${url%/}
+    if [[ "$suite" = "$package_dist" && ( "$url" = "${ppa_url%/}" || "$url" = "${mirror%/}" ||
+          ( "${ppa_url%/}" = https://packages.sury.org/php && "$url" = mirror+file:/etc/apt/setup-php-sury-mirrors.txt ) ||
+          "${url#*://}" = "ppa.launchpad.net/$ppa/ubuntu" || "${url#*://}" = "ppa.launchpadcontent.net/$ppa/ubuntu" ||
+          "${url#*://}" = "ppa.setup-php.com/$ppa/ubuntu" ) ]]; then
+      remove+="$entry "
+      [[ "$type" != Sources ]] || source_components=$(merge_components "$source_components" "$component")
+    else
+      other+="$entry $url $suite"$'\n'
+    fi
+  done <<< "$targets"
+  [[ "$remove" != ' ' ]] || return 0
+  awk -v remove="$remove" -v other="$other" -v format="${file##*.}" '
+    function replace_field(record, field, value) {
+      if (!match(tolower(record), "(^|\n)" tolower(field) ":[^\n]*(\n[ \t][^\n]*)*")) exit 1
+      return substr(record, 1, RSTART-1) (RSTART == 1 ? "" : "\n") field ": " value substr(record, RSTART+RLENGTH)
+    }
+    BEGIN {
+      if (format == "sources") { RS="\r?\n([ \t]*\r?\n)+"; ORS="\n\n" }
+      count=split(other, targets, "\n")
+    }
+    format == "sources" && !/(^|\n)[^# \t\r\n]/ { print; next }
+    !index(remove, " " ++n " ") { print; next }
+    # Keep each unrelated URI/suite pair in a shared stanza with its original options.
+    format == "sources" {
+      for (i=1; i<=count; i++) {
+        split(targets[i], target, " ")
+        if (target[1] == n && !seen[targets[i]]++)
+          print replace_field(replace_field($0, "URIs", target[2]), "Suites", target[3])
+      }
+    }
+  ' "$file" > "$keep"
 }
 
 # Function to write a list file.
@@ -322,34 +288,31 @@ EOF
   fi
 }
 
-# Function to check if a PPA and its lists exist
+# Use APT to match enabled sources in either format, regardless of signing options.
 check_lists() {
-  local ppa=$1
-  local primary=${2:-}
-  local secondary=${3:-}
-  local status_token=${4:-$primary}
-  local match_file=
+  local primary=${1%/} suite=$2 mirror=${3%/} targets url component entry type
   check_lists_file=
-  if [ -n "$primary" ]; then
-    match_file=$(grep_sources -El -e "$primary" 2>/dev/null | head -n 1)
-  fi
-  if [ -z "$match_file" ] && [ -n "$secondary" ]; then
-    local candidate
-    candidate=$(grep_sources -El -e "$secondary" 2>/dev/null | head -n 1)
-    if [ -n "$candidate" ] && { [ -z "$primary" ] || grep -Eq "$primary" "$candidate"; }; then
-      match_file="$candidate"
+  check_lists_components=
+  check_lists_url=
+  check_lists_sources=()
+  targets=$(apt-get -o Dir::Etc::sourcelist="${list_dir%/*}/sources.list" -o Dir::Etc::sourceparts="$list_dir" \
+    indextargets --no-release-info --format "\$(REPO_URI) \$(COMPONENT) \$(IDENTIFIER) \$(SOURCESENTRY)" "Release: $suite") || return 2
+  while read -r url component type entry; do
+    [[ -n "$entry" ]] || continue
+    url=${url%/}
+    [[ "$url" = "$primary" || "$url" = "$mirror" ||
+       ( "$primary" = https://packages.sury.org/php && "$url" = mirror+file:/etc/apt/setup-php-sury-mirrors.txt ) ]] || continue
+    if [[ "$type" = Sources ]]; then
+      check_lists_sources+=("${entry%:*}")
+      continue
     fi
-  fi
-  if [ -n "$match_file" ]; then
-    local list_count
-    list_count="$(sudo find /var/lib/apt/lists -type f -name "*${ppa/\//_}*" | wc -l)"
-    if [ "$list_count" = "0" ]; then
-      update_lists "$ppa" "$match_file" "$status_token"
-    fi
-    check_lists_file="$match_file"
-    return 0
-  fi
-  return 1
+    [[ "$type" = Packages ]] || continue
+    [[ -z "$check_lists_file" || ( "$check_lists_file" = "${entry%:*}" && "$check_lists_url" = "$url" ) ]] || continue
+    check_lists_file=${entry%:*}
+    check_lists_url=$url
+    check_lists_components=$(merge_components "$check_lists_components" "$component")
+  done <<< "$targets"
+  [[ -n "$check_lists_file" ]]
 }
 
 # Add a sources list, trying the optional mirror URL if the primary fails.
@@ -372,30 +335,40 @@ add_list() (
   local list_basename=${options[source_basename]:-${ppa%%/*}-$ID-${ppa#*/}-$package_dist}
   list_format=$(get_sources_format "${options[source_basename]:-}")
   source="$list_basename.$(get_sources_extension "$list_format")"
-  if [[ -n "$mirror_url" || -n "${options[key_url]:-}" ]]; then
-    force=--force
-    if [[ "${options[component_policy]:-merge}" = merge ]]; then
-      branches=$(merge_components_from_file "$list_dir/$source" "$branches" --all) || return 1
+  local active="$list_dir/$source" merged
+  [[ -z "$mirror_url" && -z "${options[key_url]:-}" ]] || force=--force
+  if check_lists "$ppa_url" "$package_dist" "${options[mirror]:-$mirror_url}"; then
+    previous=$check_lists_file
+    merged=$(merge_components "$check_lists_components" "$branches")
+    if [[ "$merged" = "$check_lists_components" ]] && { [[ -z "$force" || "$previous" != "$active" ]] || ! grep -Fq "${options[keyring]:-}" "$active"; }; then
+      update_lists "$ppa" "$previous" "$check_lists_url|$package_dist|$branches" "${7:-}" && return 0
+      [[ -n "$mirror_url" ]] || return 1
+      if [[ "$check_lists_url" = "${ppa_url%/}" ]]; then urls=("$mirror_url" "$ppa_url"); fi
     fi
-  else
-    IFS='|' read -r primary_pattern secondary_pattern <<< "$(get_repo_patterns "$list_format" "$ppa_url" "$package_dist" "$branches")"
-    if check_lists "$ppa" "$primary_pattern" "$secondary_pattern" "${ppa_url}|${package_dist}|${branches}"; then
-      previous=$check_lists_file
-      branches=$(handle_existing_list "$ppa" "$list_format" "$branches") || { echo "$branches"; return 1; }
-    fi
+    [[ "${options[component_policy]:-merge}" != merge ]] || branches=$merged
+  elif (( $? != 1 )); then
+    return 1
   fi
 
-  local obsolete=()
-  local active="$list_dir/$source" file source_components
-  for file in "${@:8}" "$list_dir/${ppa/\//-}".{list,sources} "$list_dir/${source%.*}".{list,sources} "$previous"; do
-    [[ "$file" = "$active" || ! -f "$file" && ! -L "$file" ]] || obsolete+=("$file")
-  done
-  source_components=$(get_source_components "$package_dist" "$active" "${obsolete[@]}") || return 1
-
-  local stage key url index cached routes stamp="${RUNNER_TEMP:-/tmp}/os_lists_$source"
+  local stage key url index cached routes
   stage=$(mktemp -d /tmp/setup-php-list.XXXXXXXX) || return 1
   trap 'rm -rf "$stage"' EXIT
   chmod 755 "$stage" || return 1
+  local obsolete=() file keep source_components=
+  for file in "${@:8}" "$list_dir/${ppa/\//-}".{list,sources} "$list_dir/${source%.*}".{list,sources} "$previous" "${check_lists_sources[@]}"; do
+    keep="$stage/${file//\//_}.keep"
+    [[ -f "$file" && ! -e "$keep" ]] || continue
+    stage_source_removal "$file" "$keep" || return 1
+    [[ ! -e "$keep" || ( "$file" = "$active" && ! -s "$keep" ) ]] || obsolete+=("$file")
+  done
+  keep="$stage/${active//\//_}.keep"
+  if [[ -e "$active" || -L "$active" ]] && [[ ! -e "$keep" || -s "$keep" ]]; then
+    list_basename="setup-php-$list_basename"
+    source="setup-php-$source"
+    active="$list_dir/$source"
+    [[ ! -e "$active" && ! -L "$active" || ( "$previous" = "$active" && ! -s "$stage/${active//\//_}.keep" ) ]] || return 1
+  fi
+  local stamp="${RUNNER_TEMP:-/tmp}/os_lists_$source"
   key_file=${options[keyring]:-"$key_dir/${ppa/\//-}-keyring.gpg"}
   key="$stage/key.gpg"
   if [ -f "$key_source" ]; then key=$key_source; key_file=$key; fi
@@ -405,26 +378,30 @@ add_list() (
      { IFS= read -r cached && IFS= read -r index && IFS= read -r routes && cmp -s - "$list_dir/$source"; } < "$stamp" &&
      [[ -s "$index" && "$routes" = "$ppa_url|$mirror_url" && ( "$cached" = "$ppa_url" || "$cached" = "$mirror_url" ) ]]; then
     list_dir="$stage" write_list "$list_format" "$ppa" "$cached" "$package_dist" "$branches" "$key" "$by_hash_url" "$list_basename" || return 1
-    if cmp -s "$stage/$source" "$list_dir/$source"; then
+    if cmp -s "$stage/$source" "$active" && { [[ "$branches" != *" "* ]] || packages_index "$active" "$cached|$package_dist|$branches" >/dev/null; }; then
       if [[ -n "${options[refresh_on]:-}" && "${runner:-}" = "${options[refresh_on]}" ]]; then
-        update_lists "$ppa" "$list_dir/$source" '' "${7:-}" || return 1
+        update_lists "$ppa" "$active" "$cached|$package_dist|$branches" "${7:-}" || return 1
       fi
       return 0
     fi
   fi
 
   # Remove the old files before adding the repository. Restore them if APT rejects every candidate.
-  local backup="$stage/previous" writing=
+  local backup="$stage/previous" writing='' saved=() i
   mkdir -m 700 "$backup" || return 1
   trap 'if (( $? )); then
     [[ -z "$writing" ]] || sudo rm -f -- "$active"
-    for file in "$backup"/*; do
-      [[ ! -e "$file" && ! -L "$file" ]] || sudo mv -- "$file" "$list_dir/" || exit 1
+    for i in "${!saved[@]}"; do
+      sudo mv -- "$backup/$i" "${saved[i]}" || exit 1
     done
   fi
   rm -rf -- "$stage"' EXIT
   for file in "${obsolete[@]}" "$active"; do
-    [[ ! -f "$file" && ! -L "$file" ]] || sudo mv -- "$file" "$backup/" || return 1
+    [[ -f "$file" ]] || continue
+    sudo mv -- "$file" "$backup/${#saved[@]}" || return 1
+    saved+=("$file")
+    keep="$stage/${file//\//_}.keep"
+    [[ ! -s "$keep" ]] || sudo install -m 644 "$keep" "$file" || return 1
   done
   writing=1
   [[ -z "${options[key_url]:-}" ]] || rotated="$stage/rotated.gpg"
@@ -432,7 +409,7 @@ add_list() (
     list_dir="$stage" write_list "$list_format" "$ppa" "$url" "$package_dist" "$branches" "$key" "$by_hash_url" "$list_basename" || return 1
     sudo install -m 644 "$stage/$source" "$active" || return 1
     update_lists "$ppa" "$active" "${url}|${package_dist}|${branches}" "${7:-}" "$force" "$rotated" || continue
-    if [[ -n "$force" ]]; then index=$(packages_index "$active") || continue; fi
+    if [[ -n "$force" ]]; then index=$(packages_index "$active" "$url|$package_dist|$branches") || continue; fi
     if [[ -n "$rotated" ]] && grep -Fq "$rotated" "$active"; then key=$rotated; key_file=${options[keyring]}; fi
     if [[ "$key" != "$key_file" ]]; then
       add_key "$ppa" "$url" "$package_dist" "$key" "$key_file" || return 1
@@ -449,16 +426,10 @@ add_list() (
 
 # Find a PPA source by URL.
 check_list() {
-  ppa=$1
-  ppa_url=${2:-"$lpc_ppa/$ppa/ubuntu"}
-  package_dist=${3:-"$VERSION_CODENAME"}
-  branches=${4:-main}
-  local list_format
-  list_format="$(get_sources_format)"
-  IFS='|' read -r primary_pattern secondary_pattern <<< "$(get_repo_patterns "$list_format" "$ppa_url" "$package_dist" "$branches")"
-  local status_token
-  status_token="${ppa_url}|${package_dist}|${branches}"
-  check_lists "$ppa" "$primary_pattern" "$secondary_pattern" "$status_token" && printf '%s\n' "$check_lists_file"
+  local url=${2:-"$lpc_ppa/$1/ubuntu"} suite=${3:-"$VERSION_CODENAME"} branches=${4:-main}
+  check_lists "$url" "$suite" "${5:-}" || return 1
+  [[ "$(merge_components "$check_lists_components" "$branches")" = "$check_lists_components" ]] || return 1
+  printf '%s\n' "$check_lists_file"
 }
 
 # Function to check if ubuntu ppa is up
@@ -470,33 +441,21 @@ is_ubuntu_ppa_up() {
 
 # A successful APT update can still omit Packages for a missing component.
 packages_index() {
-  local indexes index
-  indexes=$(apt-get -o Dir::Etc::sourcelist="$1" -o Dir::Etc::sourceparts=- indextargets --format "\$(FILENAME)" 'Identifier: Packages') || return 1
-  while IFS= read -r index; do
-    if [ -s "$index" ]; then printf '%s\n' "$index"; return 0; fi
+  local indexes index url suite components component first=''
+  local -A available=()
+  local filters=('Identifier: Packages')
+  IFS='|' read -r url suite components <<< "${2:-}"
+  [[ -z "$suite" ]] || filters+=("Release: $suite" "Repo-URI: ${url%/}/")
+  indexes=$(apt-get -o Dir::Etc::sourcelist="$1" -o Dir::Etc::sourceparts=- indextargets --format "\$(COMPONENT) \$(FILENAME)" "${filters[@]}") || return 1
+  while read -r component index; do
+    [[ -s "$index" ]] || continue
+    available[$component]=$index
+    [[ -n "$first" ]] || first=$index
   done <<< "$indexes"
-  return 1
-}
-
-# Find an enabled binary repository in either of its dedicated APT files.
-find_repository_source() {
-  local name=$1 suite=$2 branches=$3 file targets url component
-  shift 3
-  local urls=("$@")
-  for file in "$list_dir/$name".{sources,list}; do
-    [[ -s "$file" ]] || continue
-    targets=$(apt-get -o Dir::Etc::sourcelist="$file" -o Dir::Etc::sourceparts=- indextargets --no-release-info \
-      --format "\$(REPO_URI) \$(COMPONENT)" 'Identifier: Packages' "Release: $suite") || continue
-    if (( $# == 0 )); then mapfile -t urls < <(cut -d ' ' -f1 <<< "$targets" | sort -u); fi
-    for url in "${urls[@]}"; do
-      for component in $branches; do
-        grep -Fxq "${url%/}/ $component" <<< "$targets" || continue 2
-      done
-      printf '%s\n' "$file"
-      return 0
-    done
+  for component in $components; do
+    [[ -n "${available[$component]:-}" ]] || return 1
   done
-  return 1
+  [[ -n "$first" ]] && printf '%s\n' "$first"
 }
 
 # Configure the signing key and add or refresh the requested repository.
@@ -511,13 +470,10 @@ configure_repository() (
   for setting in "$@"; do archive[${setting%%=*}]=${setting#*=}; done
 
   local -a curl_opts=("${curl_opts[@]}" --connect-timeout 5 --max-time 15)
-  if [[ "$operation" = check_list ]]; then
-    local urls=("${archive[url]}" "${archive[mirror]:-}")
-    [[ -z "$requested_url" ]] || urls=("$requested_url")
-    find_repository_source "${archive[source_basename]}" "$suite" "$branches" "${urls[@]}"
-    return
-  elif [[ "$operation" = update_list ]]; then
-    update_list "$repo" "$requested_url" "$suite" "$branches" archive "${archive[source_basename]:-}"
+  if [[ "$operation" != add_list ]]; then
+    local mirror=${archive[mirror]:-}
+    [[ -z "$requested_url" ]] || mirror=
+    "$operation" "$repo" "${requested_url:-${archive[url]}}" "$suite" "$branches" "$mirror" archive
     return
   fi
   local key=${archive[packaged_key]:-} mirror_url=${archive[mirror]:-}
@@ -612,22 +568,10 @@ retry_repository_key() (
 
 # Refresh an installed source by repository name or an explicit URL.
 update_list() (
-  local ppa=$1 ppa_url=${2:-"$lpc_ppa/$1/ubuntu"} suite=${3:-$VERSION_CODENAME} branches=${4:-main}
-  local format list_path primary_pattern secondary_pattern lock_fd
+  local lock_fd
   exec {lock_fd}<"$list_dir" && flock "$lock_fd" || return 1
-  if [[ -n "${6:-}" ]]; then
-    list_path=$(find_repository_source "$6" "$suite" "$branches" ${2:+"$2"}) || return 1
-  else
-    format=$(get_sources_format)
-    list_path="$list_dir/${ppa%%/*}-$ID-${ppa#*/}-$suite.$(get_sources_extension "$format")"
-    if [[ -n "${2:-}" || ! -s "$list_path" ]]; then
-      [[ -n "${2:-}" || -z "${5:-}" ]] || return 1
-      IFS='|' read -r primary_pattern secondary_pattern <<< "$(get_repo_patterns "$format" "$ppa_url" "$suite" "$branches")"
-      list_path="$(grep_sources -El -e "$primary_pattern" 2>/dev/null | head -n 1)"
-      [ -n "$list_path" ] || return 1
-    fi
-  fi
-  update_lists "$ppa" "$list_path" '' "${5:-}"
+  check_list "$@" >/dev/null || return 1
+  update_lists "$1" "$check_lists_file" "$check_lists_url|${3:-$VERSION_CODENAME}|${4:-main}" "${6:-}"
 )
 
 # Use the same repository configuration for detection, setup and refresh.

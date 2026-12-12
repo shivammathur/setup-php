@@ -204,18 +204,31 @@ add_key() (
   return 1
 )
 
-# Read enabled source-package components from the dedicated source files.
-get_source_components() {
-  local suite=$1 file targets components=
-  shift
-  for file in "$@"; do
-    [[ -f "$file" ]] || continue
-    grep -Fq deb-src "$file" || continue
-    targets=$(apt-get -o Dir::Etc::sourcelist="$file" -o Dir::Etc::sourceparts=- indextargets --no-release-info \
-      --format "\$(COMPONENT)" 'Identifier: Sources' "Release: $suite") || return 1
-    components=$(merge_components "$components" "$targets")
-  done
-  printf '%s\n' "$components"
+# APT identifies .list lines and .sources stanzas by number. Keep unrelated entries.
+stage_source_removal() {
+  local file=$1 keep=$2 targets entry url suite type component remove=' ' other=' ' mirror=${options[mirror]:-$mirror_url}
+  targets=$(apt-get -o Dir::Etc::sourcelist="$file" -o Dir::Etc::sourceparts=- indextargets --no-release-info \
+    --format "\$(SOURCESENTRY) \$(REPO_URI) \$(RELEASE) \$(IDENTIFIER) \$(COMPONENT)") || return 1
+  while read -r entry url suite type component; do
+    [[ -n "$entry" ]] || continue
+    entry=${entry##*:}
+    url=${url%/}
+    if [[ "$suite" = "$package_dist" && ( "$url" = "${ppa_url%/}" || "$url" = "${mirror%/}" ||
+          "${url#*://}" = "ppa.launchpad.net/$ppa/ubuntu" || "${url#*://}" = "ppa.launchpadcontent.net/$ppa/ubuntu" ||
+          "${url#*://}" = "ppa.setup-php.com/$ppa/ubuntu" ) ]]; then
+      remove+="$entry "
+      [[ "$type" != Sources ]] || source_components=$(merge_components "$source_components" "$component")
+    else
+      other+="$entry "
+    fi
+  done <<< "$targets"
+  [[ "$remove" != ' ' ]] || return 0
+  awk -v remove="$remove" -v other="$other" -v format="${file##*.}" '
+    BEGIN { if (format == "sources") { RS="\r?\n([ \t]*\r?\n)+"; ORS="\n\n" } }
+    format == "sources" && !/(^|\n)[^# \t\r\n]/ { print; next }
+    { entry = " " ++n " " }
+    !index(remove, entry) || index(other, entry)
+  ' "$file" > "$keep"
 }
 
 # Function to write a list file.
@@ -310,17 +323,24 @@ add_list() (
     return 1
   fi
 
-  local obsolete=()
-  local file source_components
-  for file in "${@:8}" "$list_dir/${ppa/\//-}".{list,sources} "$list_dir/${source%.*}".{list,sources} "$previous"; do
-    [[ "$file" = "$active" || ! -f "$file" && ! -L "$file" ]] || obsolete+=("$file")
-  done
-  source_components=$(get_source_components "$package_dist" "$active" "${obsolete[@]}") || return 1
-
-  local stage key url index cached routes stamp="${RUNNER_TEMP:-/tmp}/os_lists_$source"
+  local stage key url index cached routes
   stage=$(mktemp -d /tmp/setup-php-list.XXXXXXXX) || return 1
   trap 'rm -rf "$stage"' EXIT
   chmod 755 "$stage" || return 1
+  local obsolete=() file keep source_components=
+  for file in "${@:8}" "$list_dir/${ppa/\//-}".{list,sources} "$list_dir/${source%.*}".{list,sources} "$previous"; do
+    keep="$stage/${file##*/}.keep"
+    [[ -f "$file" && ! -e "$keep" ]] || continue
+    stage_source_removal "$file" "$keep" || return 1
+    [[ ! -e "$keep" || ( "$file" = "$active" && ! -s "$keep" ) ]] || obsolete+=("$file")
+  done
+  if [[ -e "$active" || -L "$active" ]] && [[ ! -e "$stage/$source.keep" || -s "$stage/$source.keep" ]]; then
+    list_basename="setup-php-$list_basename"
+    source="setup-php-$source"
+    active="$list_dir/$source"
+    [[ ! -e "$active" && ! -L "$active" ]] || return 1
+  fi
+  local stamp="${RUNNER_TEMP:-/tmp}/os_lists_$source"
   key_file=${options[keyring]:-"$key_dir/${ppa/\//-}-keyring.gpg"}
   key="$stage/key.gpg"
   if [ -f "$key_source" ]; then key=$key_source; key_file=$key; fi
@@ -349,7 +369,10 @@ add_list() (
   fi
   rm -rf -- "$stage"' EXIT
   for file in "${obsolete[@]}" "$active"; do
-    [[ ! -f "$file" && ! -L "$file" ]] || sudo mv -- "$file" "$backup/" || return 1
+    [[ -f "$file" ]] || continue
+    sudo mv -- "$file" "$backup/" || return 1
+    keep="$stage/${file##*/}.keep"
+    [[ ! -s "$keep" ]] || sudo install -m 644 "$keep" "$file" || return 1
   done
   writing=1
   [[ -z "${options[key_url]:-}" ]] || rotated="$stage/rotated.gpg"

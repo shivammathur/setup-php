@@ -299,7 +299,7 @@ add_tool() {
   fi
   if [ "$status_code" = "200" ]; then
     add_tools_helper "$tool"
-    tool_version=$(get_tool_version "$tool" "$ver_param")
+    tool_version=$(PATH="$tool_path_dir:$PATH" get_tool_version "$tool" "$ver_param")
     sudo ln -sfn "$tool_path" "$tool_cache_path_dir/$tool" 2>/dev/null || true
     add_log "${tick:?}" "$tool" "Added $tool $tool_version"
   else
@@ -348,8 +348,9 @@ add_composer_tool_helper() {
     fi
     [ -s /tmp/composer.log ] || return 1
     add_path "$scoped_dir"/vendor/bin
-    # Switch the fallback's tool-cache link back to the Composer launcher.
-    if [[ -L "$tool_cache_path_dir/$tool" && "$(readlink "$tool_cache_path_dir/$tool")" = "$scoped_dir/phar/$tool" ]]; then
+    # Switch a direct or fallback PHAR link back to the Composer launcher.
+    local target
+    if target=$(readlink "$tool_cache_path_dir/$tool") && [[ "$target" = "$scoped_dir/phar/$tool" || "$target" = "$tool_path_dir/$tool" ]]; then
       sudo ln -sfn "$scoped_dir/vendor/bin/$tool" "$tool_cache_path_dir/$tool"
     fi
   fi

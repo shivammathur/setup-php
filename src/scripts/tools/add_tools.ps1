@@ -356,8 +356,14 @@ Function Add-Tool() {
     Set-Content -Path $bin_dir\$tool.bat -Value $bat_content
     Add-ToolsHelper $tool
     $launcher = "$bin_dir\$tool.bat".Replace("'", "''")
+    $version_command = $tool
+    # PHPStan can switch between a PHAR and Composer on successive runs.
+    if ($tool -eq 'phpstan') {
+      $launcher = "$tool.bat"
+      $version_command = "$bin_dir\$tool.bat"
+    }
     Add-ToProfile $current_profile $tool "New-Alias $tool '$launcher'" >$null 2>&1
-    $tool_version = Get-ToolVersion $tool $ver_param
+    $tool_version = Get-ToolVersion $version_command $ver_param
     Add-Log $tick $tool "Added $tool $tool_version"
   } else {
     if($tool -eq "composer") {
@@ -425,7 +431,7 @@ Function Add-ComposerToolHelper() {
       return
     }
     [System.Environment]::SetEnvironmentVariable(($tool.replace('-', '_') + '_bin'), "$scoped_dir\vendor\bin")
-    Add-Path $scoped_dir\vendor\bin -Force:(Test-Path -LiteralPath "$scoped_dir\phar\$tool.bat")
+    Add-Path $scoped_dir\vendor\bin -Force:((Test-Path -LiteralPath "$scoped_dir\phar\$tool.bat") -or (Test-Path -LiteralPath "$bin_dir\$tool.bat"))
     return $log
   }
 }

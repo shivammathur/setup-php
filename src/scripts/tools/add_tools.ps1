@@ -348,8 +348,7 @@ Function Add-Tool() {
     return
   }
 
-  $escaped_tool = [regex]::Escape($tool)
-  if (((Get-ChildItem -Path $bin_dir/* | Where-Object Name -Match "^$escaped_tool(\.exe|\.phar)?$").Count -gt 0)) {
+  if ($status_code -eq 200 -and (Test-Path -LiteralPath $tool_path -PathType Leaf)) {
     $bat_content = @()
     $bat_content += "@ECHO off"
     $bat_content += "setlocal DISABLEDELAYEDEXPANSION"

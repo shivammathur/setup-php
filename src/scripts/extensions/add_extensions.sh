@@ -193,6 +193,22 @@ get_pecl_version() {
   echo "$response" | grep -Eio "$pattern" | head -n 1 | cut -d '>' -f 2 | cut -d '<' -f 1
 }
 
+# Install a prebuilt extension with PIE and enable it for the selected PHP.
+pie_install() (
+  local extension=$1 package=$2 pie_path="${tool_path_dir:?}/pie"
+  if [ ! -f "$pie_path" ]; then
+    add_tool https://github.com/php/pie/releases/latest/download/pie.phar pie '-V' || return 1
+  fi
+  local pie_args=(install "$package" --no-interaction --skip-enable-extension --no-build-tools-check --no-system-dependencies-check
+    "--with-php-config=${php_config:?}" --suppress-download-url-method=composer-default
+    --suppress-download-url-method=pre-packaged-source --make-parallel-jobs=1)
+  # Use the runner's Composer authentication for GitHub release downloads under sudo.
+  sudo COMPOSER_HOME="${composer_home:?}" "$(command -v php)" "$pie_path" "${pie_args[@]}" || return 1
+  sudo rm -f /tmp/php"${version:?}"_extensions
+  enable_extension "$extension" extension || return 1
+  check_extension "$extension"
+)
+
 # Function to install PECL extensions and accept default options
 pecl_install() {
   local extension=$1

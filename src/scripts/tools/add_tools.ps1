@@ -356,15 +356,20 @@ Function Add-Tool() {
     Set-Content -Path $bin_dir\$tool.bat -Value $bat_content
     Add-ToolsHelper $tool
     $launcher = "$bin_dir\$tool.bat".Replace("'", "''")
-    $version_command = $tool
-    # PHPStan can switch between a PHAR and Composer on successive runs.
-    if ($tool -eq 'phpstan') {
-      $launcher = "$tool.bat"
-      $version_command = "$bin_dir\$tool.bat"
-    }
     Add-ToProfile $current_profile $tool "New-Alias $tool '$launcher'" >$null 2>&1
+    $version_command = if ($tool -eq 'phpstan') { "$bin_dir\$tool.bat" } else { $tool }
     $tool_version = Get-ToolVersion $version_command $ver_param
     Add-Log $tick $tool "Added $tool $tool_version"
+    if ($tool -eq 'phpstan') {
+      & "$php_dir\php.exe" "$src\scripts\tools\phpstan_turbo.php" $tool_version
+      if ($LASTEXITCODE -eq 0) {
+        try {
+          Add-PieExtension phpstan_turbo "phpstan/turbo:$tool_version"
+        } catch {
+          Add-Log $cross phpstan_turbo "Could not install Turbo for PHPStan $tool_version. $_"
+        }
+      }
+    }
   } else {
     if($tool -eq "composer") {
       $env:fail_fast = 'true'
@@ -431,7 +436,7 @@ Function Add-ComposerToolHelper() {
       return
     }
     [System.Environment]::SetEnvironmentVariable(($tool.replace('-', '_') + '_bin'), "$scoped_dir\vendor\bin")
-    Add-Path $scoped_dir\vendor\bin -Force:((Test-Path -LiteralPath "$scoped_dir\phar\$tool.bat") -or (Test-Path -LiteralPath "$bin_dir\$tool.bat"))
+    Add-Path $scoped_dir\vendor\bin
     return $log
   }
 }
@@ -458,13 +463,7 @@ Function Add-ComposerTool() {
     [ValidateNotNull()]
     [ValidateLength(1, [int]::MaxValue)]
     [string]
-    $scope,
-    [Parameter(Position = 4, Mandatory = $false)]
-    [string]
-    $fallback_url,
-    [Parameter(Position = 5, Mandatory = $false)]
-    [string]
-    $fallback_version_parameter
+    $scope
   )
   $composer_args = ""
   if($composer_version.split('.')[0] -ne "1") {
@@ -494,17 +493,6 @@ Function Add-ComposerTool() {
     $tool_version = Get-ToolVersion "Write-Output" "$log"
     Add-ToolsHelper $tool
     Add-Log $tick $tool "Added $tool $tool_version"
-  } elseif($fallback_url) {
-    Add-Log "!" $tool "Could not setup $tool using Composer. Falling back to PHAR."
-    if($scope -eq 'scoped') {
-      $bin_dir = "$composer_bin\_tools\$tool\phar"
-      New-Item -ItemType Directory -Path $bin_dir -Force >$null
-      Add-Path $bin_dir -Force
-      $env:PATH = "$bin_dir;$env:PATH"
-      $alias_command = "Set-Alias $tool $tool.bat"
-      Add-ToProfile $current_profile "/C:$alias_command" $alias_command
-    }
-    Add-Tool $fallback_url $tool $fallback_version_parameter
   } else {
     Add-Log $cross $tool "Could not setup $tool"
   }

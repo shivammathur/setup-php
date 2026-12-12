@@ -302,6 +302,13 @@ add_tool() {
     tool_version=$(PATH="$tool_path_dir:$PATH" get_tool_version "$tool" "$ver_param")
     sudo ln -sfn "$tool_path" "$tool_cache_path_dir/$tool" 2>/dev/null || true
     add_log "${tick:?}" "$tool" "Added $tool $tool_version"
+    if [ "$tool" = phpstan ] && php "${scripts:?}/tools/phpstan_turbo.php" "$tool_version"; then
+      if pie_install phpstan_turbo "phpstan/turbo:$tool_version"; then
+        add_log "$tick" phpstan_turbo "Installed and enabled"
+      else
+        add_log "$cross" phpstan_turbo "Could not install Turbo for PHPStan $tool_version"
+      fi
+    fi
   else
     if [ "$tool" = "composer" ]; then
       export fail_fast=true
@@ -348,11 +355,6 @@ add_composer_tool_helper() {
     fi
     [ -s /tmp/composer.log ] || return 1
     add_path "$scoped_dir"/vendor/bin
-    # Switch a direct or fallback PHAR link back to the Composer launcher.
-    local target
-    if target=$(readlink "$tool_cache_path_dir/$tool") && [[ "$target" = "$scoped_dir/phar/$tool" || "$target" = "$tool_path_dir/$tool" ]]; then
-      sudo ln -sfn "$scoped_dir/vendor/bin/$tool" "$tool_cache_path_dir/$tool"
-    fi
   fi
 }
 
@@ -362,7 +364,6 @@ add_composer_tool() {
   release=$2
   prefix=$3
   scope=$4
-  local fallback_url=${5:-} fallback_version_parameter=${6:-}
   composer_args=
   composer_major_version=$(cut -d'.' -f 1 /tmp/composer_version)
   if [ "$composer_major_version" != "1" ]; then
@@ -378,14 +379,6 @@ add_composer_tool() {
     tool_version=$(get_tool_version cat /tmp/composer.log)
     add_tools_helper "$tool"
     add_log "$tick" "$tool" "Added $tool $tool_version"
-  elif [ -n "$fallback_url" ]; then
-    add_log "!" "$tool" "Could not setup $tool using Composer. Falling back to PHAR."
-    if [ "$scope" = scoped ]; then
-      # Keep the PHAR private. Only its tool-cache link belongs on the runner PATH.
-      PATH="$scoped_dir/phar:$PATH" tool_path_dir="$scoped_dir/phar" add_tool "$fallback_url" "$tool" "$fallback_version_parameter"
-    else
-      add_tool "$fallback_url" "$tool" "$fallback_version_parameter"
-    fi
   else
     add_log "$cross" "$tool" "Could not setup $tool"
   fi

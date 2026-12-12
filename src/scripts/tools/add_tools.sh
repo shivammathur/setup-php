@@ -333,6 +333,7 @@ add_composer_tool_helper() {
     composer global require "$prefix$release" "$composer_args" >/dev/null 2>&1 || return 1
     composer global show "$prefix$tool" 2>&1 | grep -E ^versions | sudo tee /tmp/composer.log >/dev/null 2>&1
   else
+    local -x COMPOSER=composer.json COMPOSER_VENDOR_DIR=vendor COMPOSER_BIN_DIR=vendor/bin
     scoped_dir="$composer_bin/_tools/$tool"
     if [[ ! -f "$scoped_dir/vendor/autoload.php" || ! "$tool_version" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([-+][a-zA-Z0-9.+-]+)?$ ]] ||
        ! composer show "$prefix$tool" "$tool_version" -d "$scoped_dir" 2>/dev/null | grep '^versions' > /tmp/composer.log; then

@@ -471,7 +471,17 @@ Function Add-ComposerTool() {
     }
   }
   Enable-PhpExtension -Extension curl, mbstring, openssl -Path $php_dir
-  $log = Add-ComposerToolHelper $tool $release $prefix $scope $composer_args
+  try {
+    if($scope -eq 'scoped') {
+      $previous = $env:COMPOSER, $env:COMPOSER_VENDOR_DIR, $env:COMPOSER_BIN_DIR
+      $env:COMPOSER, $env:COMPOSER_VENDOR_DIR, $env:COMPOSER_BIN_DIR = 'composer.json', 'vendor', 'vendor/bin'
+    }
+    $log = Add-ComposerToolHelper $tool $release $prefix $scope $composer_args
+  } finally {
+    if($scope -eq 'scoped') {
+      $env:COMPOSER, $env:COMPOSER_VENDOR_DIR, $env:COMPOSER_BIN_DIR = $previous
+    }
+  }
   if(Test-Path $composer_bin\composer) {
     Copy-Item -Path "$bin_dir\composer" -Destination "$composer_bin\composer" -Force
   }

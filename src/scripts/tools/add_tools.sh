@@ -348,8 +348,9 @@ add_composer_tool_helper() {
     fi
     [ -s /tmp/composer.log ] || return 1
     add_path "$scoped_dir"/vendor/bin
-    # Switch the fallback's tool-cache link back to the Composer launcher.
-    if [[ -L "$tool_cache_path_dir/$tool" && "$(readlink "$tool_cache_path_dir/$tool")" = "$scoped_dir/phar/$tool" ]]; then
+    # Switch a direct or fallback PHAR link back to the Composer launcher.
+    local target
+    if target=$(readlink "$tool_cache_path_dir/$tool") && [[ "$target" = "$scoped_dir/phar/$tool" || "$target" = "$tool_path_dir/$tool" ]]; then
       sudo ln -sfn "$scoped_dir/vendor/bin/$tool" "$tool_cache_path_dir/$tool"
     fi
   fi

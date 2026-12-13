@@ -382,17 +382,20 @@ Function Add-Tool() {
     Add-ToProfile $current_profile $tool "New-Alias $tool '$launcher'" >$null 2>&1
     $version_command = if ($tool -eq 'phpstan') { "$bin_dir\$tool.bat" } else { $tool }
     $tool_version = Get-ToolVersion $version_command $ver_param
-    Add-Log $tick $tool "Added $tool $tool_version"
+    $message = "Added $tool $tool_version"
     if ($tool -eq 'phpstan') {
       & "$php_dir\php.exe" "$src\scripts\tools\phpstan_turbo.php" $tool_version
       if ($LASTEXITCODE -eq 0) {
         try {
-          Add-PieExtension phpstan_turbo "phpstan/turbo:$tool_version" $pie_bytes
+          Add-PieExtension phpstan_turbo "phpstan/turbo:$tool_version" $pie_bytes >$null 2>&1
+          $message = "Added $tool and turbo $tool_version"
         } catch {
-          Add-Log $cross phpstan_turbo "Could not install Turbo for PHPStan $tool_version. $_"
+          Add-Log $cross $tool "$message but could not install turbo"
+          return
         }
       }
     }
+    Add-Log $tick $tool $message
   } else {
     if($tool -eq "composer") {
       $env:fail_fast = 'true'

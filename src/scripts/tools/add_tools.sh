@@ -314,16 +314,17 @@ add_tool() {
     add_tools_helper "$tool"
     tool_version=$(PATH="$tool_path_dir:$PATH" get_tool_version "$tool" "$ver_param")
     sudo ln -sfn "$tool_path" "$tool_cache_path_dir/$tool" 2>/dev/null || true
-    add_log "${tick:?}" "$tool" "Added $tool $tool_version"
+    local message="Added $tool $tool_version"
     if [ "$tool" = phpstan ] && php "${scripts:?}/tools/phpstan_turbo.php" "$tool_version"; then
-      if pie_install phpstan_turbo "phpstan/turbo:$tool_version" "$pie_file"; then
-        add_log "$tick" phpstan_turbo "Installed and enabled"
-      else
-        add_log "$cross" phpstan_turbo "Could not install Turbo for PHPStan $tool_version"
+      if ! pie_install phpstan_turbo "phpstan/turbo:$tool_version" "$pie_file" >/dev/null 2>&1; then
+        add_log "$cross" "$tool" "$message but could not install turbo"
+        return
       fi
+      message="Added $tool and turbo $tool_version"
     elif [ -n "$pie_file" ]; then
       rm -f "$pie_file"
     fi
+    add_log "${tick:?}" "$tool" "$message"
   else
     [ -z "$pie_file" ] || rm -f "$pie_file"
     if [ "$tool" = "composer" ]; then

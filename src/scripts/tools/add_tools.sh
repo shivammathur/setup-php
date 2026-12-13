@@ -227,6 +227,8 @@ get_last_release() {
 # Download a tool with the setup-php user agent.
 download_tool() {
   local curl_opts=("${curl_opts[@]}" -A "setup-php ($RUNNER_OS; $RUNNER_ARCH; +https://setup-php.com)")
+  # Tools are single files, so let servers gzip them in transit when curl can decode it.
+  curl -V | grep -qw libz && curl_opts+=(--compressed)
   get -v -e "$@"
 }
 
@@ -259,6 +261,10 @@ add_tool() {
   cache_path="$tool_cache_path_dir/${tool}-${cache_key}"
   use_cache=true
   is_mutable_tool_url "${url[0]}" && use_cache=false
+  if [ "${4:-}" = --prefetched ] && [ -s "${5:-}" ]; then
+    cache_path=$5
+    use_cache=true
+  fi
   status_code="200"
   if [ "$use_cache" = "true" ] && [ -f "$cache_path" ]; then
     if [ -n "$checksum" ] && ! verify_checksum "$cache_path" "$checksum"; then
@@ -269,9 +275,6 @@ add_tool() {
     fi
   else
     [ -f "$tool_path" ] && sudo cp -a "$tool_path" "$tool_path.bak"
-    # Tools are single files, so let servers gzip them in transit when curl can decode it.
-    local curl_opts=("${curl_opts[@]}")
-    curl -V | grep -qw libz && curl_opts+=(--compressed)
     status_code=$(download_tool "$tool_path" "${url[@]}")
     if [ "$status_code" != "200" ] && [[ "${url[0]}" =~ ^https://github\.com/[^/]+/[^/]+/releases/latest/download/[^/?#]+$ ]]; then
       local release_url
@@ -299,8 +302,9 @@ add_tool() {
   fi
   if [ "$status_code" = "200" ]; then
     add_tools_helper "$tool"
-    tool_version=$(PATH="$tool_path_dir:$PATH" get_tool_version "$tool" "$ver_param")
+    tool_version=$(get_tool_version "$tool" "$ver_param")
     sudo ln -sfn "$tool_path" "$tool_cache_path_dir/$tool" 2>/dev/null || true
+    [ "${4:-}" = --no-log ] && return 0
     add_log "${tick:?}" "$tool" "Added $tool $tool_version"
   else
     if [ "$tool" = "composer" ]; then
@@ -330,29 +334,20 @@ add_composer_tool_helper() {
     if composer global show "$prefix$tool" "$tool_version" -a 2>&1 | grep -qE '^type *: *composer-plugin' && [ -n "$composer_args" ]; then
       composer global config --no-plugins allow-plugins."$prefix$tool" true >/dev/null 2>&1
     fi
-    composer global require "$prefix$release" "$composer_args" >/dev/null 2>&1 || return 1
+    composer global require "$prefix$release" "$composer_args" >/dev/null 2>&1
     composer global show "$prefix$tool" 2>&1 | grep -E ^versions | sudo tee /tmp/composer.log >/dev/null 2>&1
   else
-    local -x COMPOSER=composer.json COMPOSER_VENDOR_DIR=vendor COMPOSER_BIN_DIR=vendor/bin
-    scoped_dir="$composer_bin/_tools/$tool"
-    if [[ ! -f "$scoped_dir/vendor/autoload.php" || ! "$tool_version" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([-+][a-zA-Z0-9.+-]+)?$ ]] ||
-       ! composer show "$prefix$tool" "$tool_version" -d "$scoped_dir" 2>/dev/null | grep '^versions' > /tmp/composer.log; then
-      [ "$tool_version" != latest ] || tool_version='*'
+    scoped_dir="$composer_bin/_tools/$tool-$(echo -n "$release" | shasum -a 256 | cut -d ' ' -f 1)"
+    if ! [ -d "$scoped_dir" ]; then
       mkdir -p "$scoped_dir"
-      [ -f "$scoped_dir/composer.json" ] || echo '{}' > "$scoped_dir/composer.json"
+      echo '{}' | tee "$scoped_dir/composer.json" >/dev/null
       if composer show "$prefix$tool" "$tool_version" -d "$scoped_dir" -a 2>&1 | grep -qE '^type *: *composer-plugin' && [ -n "$composer_args" ]; then
         composer config -d "$scoped_dir" --no-plugins allow-plugins."$prefix$tool" true >/dev/null 2>&1
       fi
-      composer require "$prefix$tool:$tool_version" -d "$scoped_dir" --update-with-dependencies ${composer_args:+"$composer_args"} >/dev/null 2>&1 || return 1
-      composer show "$prefix$tool" -d "$scoped_dir" 2>/dev/null | grep '^versions' > /tmp/composer.log
+      composer require "$prefix$release" -d "$scoped_dir" "$composer_args" >/dev/null 2>&1
+      composer show "$prefix$tool" -d "$scoped_dir" 2>&1 | grep -E ^versions | sudo tee /tmp/composer.log >/dev/null 2>&1
     fi
-    [ -s /tmp/composer.log ] || return 1
     add_path "$scoped_dir"/vendor/bin
-    # Switch a direct or fallback PHAR link back to the Composer launcher.
-    local target
-    if target=$(readlink "$tool_cache_path_dir/$tool") && [[ "$target" = "$scoped_dir/phar/$tool" || "$target" = "$tool_path_dir/$tool" ]]; then
-      sudo ln -sfn "$scoped_dir/vendor/bin/$tool" "$tool_cache_path_dir/$tool"
-    fi
   fi
 }
 
@@ -362,7 +357,6 @@ add_composer_tool() {
   release=$2
   prefix=$3
   scope=$4
-  local fallback_url=${5:-} fallback_version_parameter=${6:-}
   composer_args=
   composer_major_version=$(cut -d'.' -f 1 /tmp/composer_version)
   if [ "$composer_major_version" != "1" ]; then
@@ -373,22 +367,11 @@ add_composer_tool() {
       return
     fi
   fi
-  sudo rm -f /tmp/composer.log
-  if add_composer_tool_helper "$tool" "$release" "$prefix" "$scope" "$composer_args" && [ -s /tmp/composer.log ]; then
-    tool_version=$(get_tool_version cat /tmp/composer.log)
-    add_tools_helper "$tool"
-    add_log "$tick" "$tool" "Added $tool $tool_version"
-  elif [ -n "$fallback_url" ]; then
-    add_log "!" "$tool" "Could not setup $tool using Composer. Falling back to PHAR."
-    if [ "$scope" = scoped ]; then
-      # Keep the PHAR private. Only its tool-cache link belongs on the runner PATH.
-      PATH="$scoped_dir/phar:$PATH" tool_path_dir="$scoped_dir/phar" add_tool "$fallback_url" "$tool" "$fallback_version_parameter"
-    else
-      add_tool "$fallback_url" "$tool" "$fallback_version_parameter"
-    fi
-  else
-    add_log "$cross" "$tool" "Could not setup $tool"
-  fi
+  add_composer_tool_helper "$tool" "$release" "$prefix" "$scope" "$composer_args"
+  tool_version=$(get_tool_version cat /tmp/composer.log)
+  ([ -s /tmp/composer.log ] && add_log "$tick" "$tool" "Added $tool $tool_version"
+  ) || add_log "$cross" "$tool" "Could not setup $tool"
+  add_tools_helper "$tool"
   if [ -e "$composer_bin/composer" ]; then
     sudo cp -a "$tool_path_dir/composer" "$composer_bin"
   fi

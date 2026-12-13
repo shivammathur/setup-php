@@ -85,6 +85,33 @@ Function Add-ExtensionFromGithub {
   }
 }
 
+$pie_url = 'https://github.com/php/pie/releases/latest/download/pie.phar'
+
+# Install a prebuilt extension with PIE and enable it for the selected PHP.
+Function Add-PieExtension {
+  Param ([string] $extension, [string] $package, [byte[]] $prefetched)
+  $pie_path = Join-Path $bin_dir 'pie'
+  if (-not (Test-Path $pie_path -PathType Leaf)) {
+    Add-Tool $pie_url pie '-V' -Prefetched $prefetched
+  }
+  $pie_args = @('install', $package, '--no-interaction', '--skip-enable-extension', '--no-build-tools-check', '--no-system-dependencies-check',
+    "--with-php-path=$php_dir\php.exe", '--suppress-download-url-method=composer-default',
+    '--suppress-download-url-method=pre-packaged-source', '--make-parallel-jobs=1')
+  # Skip VCS version detection for PIE's own project and system library scans for prebuilt DLLs.
+  $previous = $env:COMPOSER_ROOT_VERSION, $env:PKG_CONFIG_LIBDIR, $env:PKG_CONFIG_PATH
+  try {
+    $env:COMPOSER_ROOT_VERSION, $env:PKG_CONFIG_LIBDIR, $env:PKG_CONFIG_PATH = '1.0.0', $php_dir, $null
+    & "$php_dir\php.exe" $pie_path @pie_args
+    if ($LASTEXITCODE -ne 0) { throw "Could not install $package using PIE" }
+  } finally {
+    $env:COMPOSER_ROOT_VERSION, $env:PKG_CONFIG_LIBDIR, $env:PKG_CONFIG_PATH = $previous
+  }
+  Enable-PhpExtension -Extension $extension -Path $php_dir
+  & "$php_dir\php.exe" -r 'exit(extension_loaded($argv[1]) ? 0 : 1);' -- $extension
+  if ($LASTEXITCODE -ne 0) { throw "Could not load $extension" }
+  Add-Log $tick $extension 'Installed and enabled'
+}
+
 # Function to add PHP extensions.
 Function Add-Extension {
   Param (

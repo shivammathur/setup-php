@@ -383,52 +383,20 @@ describe('Tools tests', () => {
 
   it.each`
     release               | resolved
-    ${'phpstan'}          | ${'latest/download'}
-    ${'phpstan:0.12.68'}  | ${'download/0.12.68'}
-    ${'phpstan:^0.12.68'} | ${'download/0.12.68'}
-    ${'phpstan:0.12'}     | ${'download/1.2.3'}
-    ${'phpstan:0.12.x'}   | ${'download/1.2.3'}
-    ${'phpstan:0.12.*'}   | ${'download/1.2.3'}
-  `(
-    'resolving PHPStan PHAR fallback for $release',
-    async ({release, resolved}) => {
-      unsetComposerAuthEnv();
-      for (const os of ['linux', 'darwin', 'win32']) {
-        const data = await tools.getData(release, '8.0', os);
-        const script = await tools.addPackage(data);
-        expect(script).toContain(
-          'scoped https://github.com/phpstan/phpstan/releases/' +
-            resolved +
-            '/phpstan.phar "-V"'
-        );
-        expect(data.type).toBe('composer');
-        expect(data.release).toContain('phpstan');
-      }
-    }
-  );
-
-  it('keeps Composer available when the fallback version lookup fails', async () => {
-    process.env['GITHUB_TOKEN'] = 'invalid_token';
-    const data = await tools.getData('phpstan:0.12', '8.0', 'linux');
-    expect(await tools.addPackage(data)).toBe(
-      'add_composer_tool phpstan "phpstan:0.12.*" phpstan/ scoped'
-    );
+    ${'phpstan'}          | ${'latest'}
+    ${'phpstan:0.12.68'}  | ${'0.12.68'}
+    ${'phpstan:^0.12.68'} | ${'0.12.68'}
+    ${'phpstan:0.12'}     | ${'1.2.3'}
+    ${'phpstan:0.12.x'}   | ${'1.2.3'}
+    ${'phpstan:0.12.*'}   | ${'1.2.3'}
+  `('resolving PHPStan version for $release', async ({release, resolved}) => {
     unsetComposerAuthEnv();
-  });
-
-  it('uses fallback settings independently of the Composer repository', async () => {
-    const data = await tools.getData('vendor/tool:1.2.3', '8.0', 'linux', {
-      fallback: {
-        type: 'phar',
-        repository: 'releases/tool',
-        domain: 'https://example.com',
-        extension: '.phar',
-        version_prefix: 'v'
-      }
-    });
-    expect(await tools.addPackage(data)).toBe(
-      'add_composer_tool tool tool:1.2.3 vendor/ global https://example.com/releases/tool/v1.2.3/tool.phar ""'
-    );
+    for (const os of ['linux', 'darwin', 'win32']) {
+      const data = await tools.getData(release, '8.0', os);
+      expect(data.type).toBe('custom-package');
+      expect(data.version).toBe(resolved);
+      expect(data.release).toContain('phpstan');
+    }
   });
 
   it.each`
@@ -688,7 +656,7 @@ describe('Tools tests', () => {
         'add_tool https://github.com/humbug/php-scoper/releases/latest/download/php-scoper.phar php-scoper "--version"',
         'add_tool https://github.com/phpDocumentor/phpDocumentor/releases/latest/download/phpDocumentor.phar phpDocumentor "--version"',
         'add_composer_tool phplint phplint overtrue/',
-        'add_composer_tool phpstan phpstan phpstan/ scoped',
+        'add_phpstan latest',
         'add_tool https://phar.phpunit.de/phpunit-7.4.0.phar,https://phar.phpunit.de/phpunit-7.phar phpunit "--version"',
         'add_pecl',
         'add_tool https://www.phing.info/get/phing-latest.phar phing "-v"',
@@ -870,8 +838,8 @@ describe('Tools tests', () => {
     ${'phpunit:9.5.0@sha256:' + 'a'.repeat(64)}   | ${'linux'}  | ${'add_tool https://phar.phpunit.de/phpunit-9.5.0.phar,https://phar.phpunit.de/phpunit-9.phar phpunit "--version" sha256:' + 'a'.repeat(64)}
     ${'phpunit:9.5.0@sha256:' + 'a'.repeat(64)}   | ${'win32'}  | ${'Add-Tool https://phar.phpunit.de/phpunit-9.5.0.phar,https://phar.phpunit.de/phpunit-9.phar phpunit "--version" sha256:' + 'a'.repeat(64)}
     ${'composer:2.9.8@sha256:' + 'b'.repeat(64)}  | ${'linux'}  | ${'composer 2.9.8 sha256:' + 'b'.repeat(64)}
-    ${'phpstan:2.1.31@sha256:' + 'a'.repeat(64)}  | ${'linux'}  | ${'add_tool https://github.com/phpstan/phpstan/releases/download/2.1.31/phpstan.phar phpstan "-V" sha256:' + 'a'.repeat(64)}
-    ${'phpstan:2.1.31@sha512:' + 'b'.repeat(128)} | ${'win32'}  | ${'Add-Tool https://github.com/phpstan/phpstan/releases/download/2.1.31/phpstan.phar phpstan "-V" sha512:' + 'b'.repeat(128)}
+    ${'phpstan:2.1.31@sha256:' + 'a'.repeat(64)}  | ${'linux'}  | ${'add_phpstan 2.1.31 sha256:' + 'a'.repeat(64)}
+    ${'phpstan:2.1.31@sha512:' + 'b'.repeat(128)} | ${'win32'}  | ${'Add-Phpstan 2.1.31 sha512:' + 'b'.repeat(128)}
     ${'cs2pr:1.2.3@sha256:' + 'd'.repeat(64)}     | ${'linux'}  | ${'add_tool https://github.com/staabm/annotate-pull-request-from-checkstyle/releases/download/1.2.3/cs2pr cs2pr "-V" sha256:' + 'd'.repeat(64)}
     ${'deployer:7.5.12@sha256:' + 'e'.repeat(64)} | ${'linux'}  | ${'add_tool https://github.com/deployphp/deployer/releases/download/v7.5.12/deployer.phar,https://deployer.org/releases/v7.5.12/deployer.phar deployer "-V" sha256:' + 'e'.repeat(64)}
     ${'phive:0.15.3@sha512:' + 'c'.repeat(128)}   | ${'darwin'} | ${'add_tool https://github.com/phar-io/phive/releases/download/0.15.3/phive-0.15.3.phar phive "status" sha512:' + 'c'.repeat(128)}

@@ -203,7 +203,9 @@ pie_install() (
     "--with-php-config=${php_config:?}" --suppress-download-url-method=composer-default
     --suppress-download-url-method=pre-packaged-source --make-parallel-jobs=1)
   # Use the runner's Composer authentication for GitHub release downloads under sudo.
-  sudo COMPOSER_HOME="${composer_home:?}" "$(command -v php)" "$pie_path" "${pie_args[@]}" || return 1
+  # Skip VCS version detection for PIE's own project and system library scans for prebuilt binaries.
+  sudo COMPOSER_HOME="${composer_home:?}" COMPOSER_ROOT_VERSION=1.0.0 PKG_CONFIG_LIBDIR=/dev/null PKG_CONFIG_PATH= \
+    "$(command -v php)" "$pie_path" "${pie_args[@]}" || return 1
   sudo rm -f /tmp/php"${version:?}"_extensions
   enable_extension "$extension" extension || return 1
   check_extension "$extension"

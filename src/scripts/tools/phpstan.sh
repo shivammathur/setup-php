@@ -12,7 +12,8 @@ phpstan_version_ge() {
 # Check the requested version before prefetching PIE and the installed version before using it.
 supports_phpstan_turbo() {
   local release=$1 minimum=2.2.6 config
-  [[ "${version:?}" =~ ${nightly_versions:?} ]] && return 1
+  # Prebuilt Turbo binaries crash during analysis with the ASAN allocator.
+  [[ -n "${asan:-}" || "${version:?}" =~ ${nightly_versions:?} ]] && return 1
   phpstan_version_ge "$version" 8.2 || return 1
   [[ "$HOSTTYPE" = x86_64 || "$HOSTTYPE" = arm64 || "$HOSTTYPE" = aarch64 ]] || return 1
 
@@ -41,32 +42,22 @@ supports_phpstan_turbo() {
   fi
 }
 
-# Download PIE alongside the PHAR, but only install it after verifying PHPStan.
-add_phpstan_helper() (
+# Match Turbo to the installed PHAR, including when switching versions.
+add_phpstan() {
   local release=${1:-latest} asset="download/$1" tool_version
-  local pie_file='' pie_pid=''
   [ "$release" = latest ] && asset=latest/download
-  if [ ! -f "$tool_path_dir/pie" ] && supports_phpstan_turbo "$release" && pie_file=$(mktemp); then
-    download_tool "$pie_file" "$pie_url" >/dev/null &
-    pie_pid=$!
-    trap 'wait; rm -f "$pie_file"' EXIT
-  fi
-
   add_tool "https://github.com/phpstan/phpstan/releases/$asset/phpstan.phar" phpstan '-V' --no-log "${2:-}" || return 1
+
   local message="Added phpstan $tool_version"
+  if shared_extension phpstan_turbo && check_extension phpstan_turbo; then
+    disable_extension phpstan_turbo >/dev/null 2>&1
+  fi
   if supports_phpstan_turbo "$tool_version"; then
-    if [ -n "$pie_pid" ] && ! wait "$pie_pid"; then
-      rm -f "$pie_file"
-    fi
-    if ! pie_install phpstan_turbo "phpstan/turbo:$tool_version" "$pie_file" >/dev/null 2>&1; then
+    if ! pie_install phpstan_turbo "phpstan/turbo:$tool_version" >/dev/null 2>&1; then
       add_log "$cross" phpstan "$message but could not install turbo"
       return 1
     fi
     message="Added phpstan and turbo $tool_version"
   fi
   add_log "$tick" phpstan "$message"
-)
-
-add_phpstan() {
-  add_phpstan_helper "$@" || [ "$fail_fast" != true ] || exit 1
 }

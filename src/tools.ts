@@ -301,7 +301,7 @@ export async function getRelease(
 }
 
 /**
- * Function to add/move composer in the tools list
+ * Install Composer first, then any explicit PIE pin or the dependency for PHPStan.
  *
  * @param tools_list
  */
@@ -309,27 +309,26 @@ export async function filterList(tools_list: string[]): Promise<string[]> {
   const regex_any = /^composer($|:.*)/;
   const regex_valid =
     /^composer:?($|preview$|snapshot$|v?\d+(\.\d+)?$|v?\d+\.\d+\.\d+[\w-]*$)/;
-  const matches: string[] = tools_list.filter(tool => {
-    const parsed = extractChecksum(tool);
-    return (
-      regex_valid.test(parsed.release) ||
-      (regex_any.test(parsed.release) &&
-        (parsed.checksum !== undefined || parsed.error !== undefined))
-    );
-  });
   let composer = 'composer';
-  tools_list = tools_list.filter(
-    tool => !regex_any.test(extractChecksum(tool).release)
-  );
-  switch (true) {
-    case matches[0] == undefined:
-      break;
-    default:
-      composer = matches.at(-1)!.replace(/v(\d\S*)/, '$1');
-      break;
-  }
-  tools_list.unshift(composer);
-  return tools_list;
+  let pie: string | undefined;
+  const tools = tools_list.filter(tool => {
+    const parsed = extractChecksum(tool.replace(/\s+/g, ''));
+    if (regex_any.test(parsed.release)) {
+      if (regex_valid.test(parsed.release) || parsed.checksum || parsed.error) {
+        composer = tool.replace(/v(\d\S*)/, '$1');
+      }
+      return false;
+    }
+    if (/^pie(:|$)/.test(parsed.release)) {
+      if (!pie || tool !== 'pie') pie = tool;
+      return false;
+    }
+    if (/^phpstan(:|$)/.test(parsed.release) && !parsed.error) {
+      pie ??= 'pie';
+    }
+    return true;
+  });
+  return pie ? [composer, pie, ...tools] : [composer, ...tools];
 }
 
 /**
@@ -778,9 +777,14 @@ export async function addTools(
   } else {
     script += await utils.stepLog('Setup Tools', os);
   }
-  const tools_list = await filterList(await utils.CSVArray(tools_csv));
-  await utils.asyncForEach(tools_list, async function (release: string) {
-    const data: ToolData = await getData(release, php_version, os);
+  const requested = await utils.CSVArray(tools_csv);
+  const tools_list = await filterList(requested);
+  const implicit_pie = tools_list[1] === 'pie' && !requested.includes('pie');
+  const tools: ToolData[] = [];
+  for (const release of tools_list) {
+    tools.push(await getData(release, php_version, os));
+  }
+  for (const data of tools) {
     script += '\n';
     switch (true) {
       case data.error !== undefined:
@@ -794,6 +798,17 @@ export async function addTools(
           data.os
         );
         break;
+      case implicit_pie && data.tool === 'pie' && data.type === 'phar': {
+        const versions = tools
+          .filter(
+            t => t.tool === 'phpstan' && t.type === 'custom-package' && !t.error
+          )
+          .map(t => t.version);
+        script +=
+          (await utils.getCommand(os, 'pie_dependency')) +
+          (await utils.joins(data.url, ...versions));
+        break;
+      }
       case 'phar' === data.type:
         script += await addArchive(data);
         break;
@@ -832,7 +847,7 @@ export async function addTools(
         );
         break;
     }
-  });
+  }
 
   return script;
 }

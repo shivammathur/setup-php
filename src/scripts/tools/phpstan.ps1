@@ -15,38 +15,23 @@ Function Test-PhpStanTurbo {
   return [version]$release -ge [version]$minimum
 }
 
-# Download PIE alongside the PHAR, but only install it after verifying PHPStan.
+# Match Turbo to the installed PHAR, including when switching versions.
 Function Add-Phpstan {
   Param([string] $release = 'latest', [string] $checksum)
 
   $asset = if ($release -eq 'latest') { 'latest/download' } else { "download/$release" }
   $url = "https://github.com/phpstan/phpstan/releases/$asset/phpstan.phar"
-  $pie_client = $null
-  $pie_bytes = $null
   $tool_version = $null
-  try {
-    if (-not (Test-Path "$bin_dir\pie" -PathType Leaf) -and (Test-PhpStanTurbo $release)) {
-      $pie_client = [Net.Http.HttpClient]::new()
-      $pie_client.DefaultRequestHeaders.UserAgent.ParseAdd($tool_user_agent)
-      $pie_download = $pie_client.GetByteArrayAsync($pie_url)
-    }
-    Add-Tool $url phpstan '-V' -Checksum $checksum -InstalledVersion ([ref]$tool_version)
-    if ($null -eq $tool_version) { return }
-    if ($pie_client) {
-      try {
-        $pie_bytes = $pie_download.GetAwaiter().GetResult()
-      } catch {
-        # Add-PieExtension will retry with the regular download and release fallback.
-      }
-    }
-  } finally {
-    if ($pie_client) { $pie_client.Dispose() }
-  }
+  Add-Tool $url phpstan '-V' -Checksum $checksum -InstalledVersion ([ref]$tool_version)
+  if ($null -eq $tool_version) { return }
 
+  if (Test-Path "$ext_dir\php_phpstan_turbo.dll") {
+    Disable-Extension phpstan_turbo >$null 2>&1
+  }
   $message = "Added phpstan $tool_version"
   if (Test-PhpStanTurbo $tool_version) {
     try {
-      Add-PieExtension phpstan_turbo "phpstan/turbo:$tool_version" $pie_bytes >$null 2>&1
+      Add-PieExtension phpstan_turbo "phpstan/turbo:$tool_version" >$null 2>&1
       $message = "Added phpstan and turbo $tool_version"
     } catch {
       Add-Log $cross phpstan "$message but could not install turbo"

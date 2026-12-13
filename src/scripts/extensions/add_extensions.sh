@@ -193,15 +193,44 @@ get_pecl_version() {
   echo "$response" | grep -Eio "$pattern" | head -n 1 | cut -d '>' -f 2 | cut -d '<' -f 1
 }
 
-pie_url=https://github.com/php/pie/releases/latest/download/pie.phar
+# Only a successful tool install or an implicit dependency may supply PIE.
+pie_path=''
+pie_url=''
+
+# Fetch implicit PIE in parallel. Wait for the verified PHAR before installing it.
+add_pie_dependency() {
+  pie_url=$1
+  pie_file=''
+  pie_pid=''
+  shift
+  local release
+  # shellcheck source=src/scripts/tools/phpstan.sh
+  . "${scripts:?}/tools/phpstan.sh"
+  for release in "$@"; do
+    supports_phpstan_turbo "$release" || continue
+    if [ -f "$tool_path_dir/pie" ]; then
+      pie_path="$tool_path_dir/pie"
+      add_tools_helper pie >/dev/null 2>&1
+    elif pie_file=$(mktemp); then
+      download_tool "$pie_file" "$pie_url" >/dev/null &
+      pie_pid=$!
+      trap 'wait "$pie_pid" 2>/dev/null || true; rm -f "$pie_file"' EXIT
+    fi
+    break
+  done
+}
 
 # Install a prebuilt extension with PIE and enable it for the selected PHP.
-pie_install() (
-  local extension=$1 package=$2 pie_path="${tool_path_dir:?}/pie"
-  local prefetched=${3:-}
-  if [ ! -f "$pie_path" ]; then
-    add_tool "${pie_url:?}" pie '-V' --prefetched "$prefetched" || return 1
+pie_install() {
+  local tool_version fail_fast=false
+  if [ -z "$pie_path" ]; then
+    [ -n "$pie_url" ] || return 1
+    if [ -n "${pie_pid:-}" ] && ! wait "$pie_pid"; then
+      rm -f "$pie_file"
+    fi
+    add_tool "$pie_url" pie '-V' --prefetched "${pie_file:-}" || return 1
   fi
+  local extension=$1 package=$2
   local pie_args=(install "$package" --no-interaction --skip-enable-extension --no-build-tools-check --no-system-dependencies-check
     "--with-php-config=${php_config:?}" --suppress-download-url-method=composer-default
     --suppress-download-url-method=pre-packaged-source --make-parallel-jobs=1)
@@ -212,7 +241,7 @@ pie_install() (
   sudo rm -f /tmp/php"${version:?}"_extensions
   enable_extension "$extension" extension || return 1
   check_extension "$extension"
-)
+}
 
 # Function to install PECL extensions and accept default options
 pecl_install() {

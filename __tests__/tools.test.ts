@@ -250,6 +250,14 @@ describe('Tools tests', () => {
 
   it.each`
     input_list                                          | filtered_list
+    ${'a, phpstan'}                                     | ${'composer, pie, a, phpstan'}
+    ${'a, pie, b, composer:2'}                          | ${'composer:2, pie, a, b'}
+    ${'phpstan, pie:1.6.4, phpstan:2.4.0'}              | ${'composer, pie:1.6.4, phpstan, phpstan:2.4.0'}
+    ${'pie:1.6.4@sha256:bad, phpstan'}                  | ${'composer, pie:1.6.4@sha256:bad, phpstan'}
+    ${'phpstan, pie:1.6.4, pie'}                        | ${'composer, pie:1.6.4, phpstan'}
+    ${'phpstan, pie:1.6.4@sha256:' + 'a'.repeat(64)}    | ${'composer, pie:1.6.4@sha256:' + 'a'.repeat(64) + ', phpstan'}
+    ${'composer:unknown, a'}                            | ${'composer, a'}
+    ${'vendor/phpstan, vendor/pie, phpstan-pro'}        | ${'composer, vendor/phpstan, vendor/pie, phpstan-pro'}
     ${'a, b'}                                           | ${'composer, a, b'}
     ${'a, b, composer'}                                 | ${'composer, a, b'}
     ${'a, b, composer:1.2.3'}                           | ${'composer:1.2.3, a, b'}

@@ -220,6 +220,8 @@ Function Add-ToolsHelper() {
     $extensions+=('ctype', 'hash', 'json', 'fileinfo', 'iconv', 'mbstring', 'simplexml', 'xml')
     Add-Extension fileinfo >$null 2>&1
     Copy-Item $bin_dir\phpDocumentor.bat -Destination $bin_dir\phpdoc.bat
+  } elseif($tool -eq "pie") {
+    Enable-PhpExtension -Extension openssl -Path $php_dir
   } elseif($tool -eq "phpunit") {
     $extensions += @('dom', 'json', 'libxml', 'mbstring', 'xml', 'xmlwriter')
   } elseif($tool -eq "phpunit-bridge") {
@@ -361,10 +363,15 @@ Function Add-Tool() {
     Add-ToolsHelper $tool
     $launcher = "$bin_dir\$tool.bat".Replace("'", "''")
     Add-ToProfile $current_profile $tool "New-Alias $tool '$launcher'" >$null 2>&1
-    $tool_version = Get-ToolVersion $tool $ver_param
     if ($InstalledVersion) {
-      $InstalledVersion.Value = $tool_version
+      $InstalledVersion.Value = Get-ToolVersion "$bin_dir\$tool.bat" $ver_param
       return
+    }
+    if ($tool -eq 'pie') {
+      $script:pie_path = $tool_path
+      $tool_version = Get-ToolVersion "$bin_dir\$tool.bat" $ver_param
+    } else {
+      $tool_version = Get-ToolVersion $tool $ver_param
     }
     Add-Log $tick $tool "Added $tool $tool_version"
   } else {

@@ -20,7 +20,7 @@ get_tool_version() {
     fi
     echo "$composer_version" | sudo tee /tmp/composer_version
   elif [ -n "$param" ]; then
-    $tool "$param" 2>/dev/null | sed -Ee "s/[Cc]omposer(.)?$version_regex//g" | grep -Eo "$version_regex" | head -n 1
+    "$tool" "$param" 2>/dev/null | sed -Ee "s/[Cc]omposer(.)?$version_regex//g" | grep -Eo "$version_regex" | head -n 1
   fi
 }
 
@@ -181,6 +181,8 @@ add_tools_helper() {
     extensions+=(ctype hash json fileinfo iconv mbstring simplexml xml)
     sudo ln -s "$tool_path" "$tool_path_dir"/phpdocumentor 2>/dev/null || true
     sudo ln -s "$tool_path" "$tool_path_dir"/phpdoc 2>/dev/null || true
+  elif [ "$tool" = "pie" ]; then
+    extensions+=(openssl)
   elif [ "$tool" = "phpunit" ]; then
     extensions+=(dom json libxml mbstring xml xmlwriter)
   elif [ "$tool" = "phpunit-bridge" ]; then
@@ -302,9 +304,17 @@ add_tool() {
   fi
   if [ "$status_code" = "200" ]; then
     add_tools_helper "$tool"
-    tool_version=$(get_tool_version "$tool" "$ver_param")
     sudo ln -sfn "$tool_path" "$tool_cache_path_dir/$tool" 2>/dev/null || true
-    [ "${4:-}" = --no-log ] && return 0
+    if [ "${4:-}" = --no-log ]; then
+      tool_version=$(get_tool_version "$tool_path" "$ver_param")
+      return 0
+    fi
+    if [ "$tool" = pie ]; then
+      pie_path=$tool_path
+      tool_version=$(get_tool_version "$pie_path" "$ver_param")
+    else
+      tool_version=$(get_tool_version "$tool" "$ver_param")
+    fi
     add_log "${tick:?}" "$tool" "Added $tool $tool_version"
   else
     if [ "$tool" = "composer" ]; then

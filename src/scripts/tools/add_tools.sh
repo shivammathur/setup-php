@@ -242,7 +242,9 @@ add_tool() {
     [[ "$arg" =~ ^sha(256|512):[0-9a-fA-F]+$ ]] && checksum="$arg"
   done
   [[ "$ver_param" =~ ^sha(256|512): ]] && ver_param=
-  if [ "$tool" = "composer" ]; then
+  if [ "$tool" = phpstan ]; then
+    . "${scripts:?}"/tools/phpstan_turbo.sh
+  elif [ "$tool" = "composer" ]; then
     skip_composer_github_auth="${4:-false}"
     [[ "$skip_composer_github_auth" =~ ^sha(256|512): ]] && skip_composer_github_auth=false
   fi
@@ -277,8 +279,8 @@ add_tool() {
     # Tools are single files, so let servers gzip them in transit when curl can decode it.
     local curl_opts=("${curl_opts[@]}")
     curl -V | grep -qw libz && curl_opts+=(--compressed)
-    if [ "$tool" = phpstan ] && [ ! -f "$tool_path_dir/pie" ] && pie_file=$(mktemp); then
-      (php "${scripts:?}/tools/phpstan_turbo.php" "${url[0]}" && download_tool "$pie_file" "$pie_url" >/dev/null) &
+    if [ "$tool" = phpstan ] && [ ! -f "$tool_path_dir/pie" ] && supports_phpstan_turbo "${url[0]}" && pie_file=$(mktemp); then
+      download_tool "$pie_file" "$pie_url" >/dev/null &
       pie_pid=$!
     fi
     status_code=$(download_tool "$tool_path" "${url[@]}")
@@ -315,7 +317,7 @@ add_tool() {
     tool_version=$(PATH="$tool_path_dir:$PATH" get_tool_version "$tool" "$ver_param")
     sudo ln -sfn "$tool_path" "$tool_cache_path_dir/$tool" 2>/dev/null || true
     local message="Added $tool $tool_version"
-    if [ "$tool" = phpstan ] && php "${scripts:?}/tools/phpstan_turbo.php" "$tool_version"; then
+    if [ "$tool" = phpstan ] && supports_phpstan_turbo "$tool_version"; then
       if ! pie_install phpstan_turbo "phpstan/turbo:$tool_version" "$pie_file" >/dev/null 2>&1; then
         add_log "$cross" "$tool" "$message but could not install turbo"
         return

@@ -283,7 +283,9 @@ Function Add-Tool() {
     $checksum = $skip_composer_github_auth
     $skip_composer_github_auth = $null
   }
-  if($tool -eq "composer") {
+  if ($tool -eq 'phpstan') {
+    . "$src\scripts\tools\phpstan_turbo.ps1"
+  } elseif($tool -eq "composer") {
     $script:skip_composer_github_auth = $skip_composer_github_auth -eq 'true'
   }
   $urls = $urls -split ','
@@ -310,13 +312,10 @@ Function Add-Tool() {
     $backup_path = "$tool_path.bak"
     if (Test-Path $tool_path) { Copy-Item $tool_path -Destination $backup_path -Force }
     $user_agent = "setup-php ($env:RUNNER_OS; $env:RUNNER_ARCH; +https://setup-php.com)"
-    if ($tool -eq 'phpstan' -and -not (Test-Path "$bin_dir\pie" -PathType Leaf)) {
-      & "$php_dir\php.exe" "$src\scripts\tools\phpstan_turbo.php" $urls[0]
-      if ($LASTEXITCODE -eq 0) {
-        $pie_client = [Net.Http.HttpClient]::new()
-        $pie_client.DefaultRequestHeaders.UserAgent.ParseAdd($user_agent)
-        $pie_download = $pie_client.GetByteArrayAsync($pie_url)
-      }
+    if ($tool -eq 'phpstan' -and -not (Test-Path "$bin_dir\pie" -PathType Leaf) -and (Test-PhpStanTurbo $urls[0])) {
+      $pie_client = [Net.Http.HttpClient]::new()
+      $pie_client.DefaultRequestHeaders.UserAgent.ParseAdd($user_agent)
+      $pie_download = $pie_client.GetByteArrayAsync($pie_url)
     }
     foreach ($url in $urls){
       try {
@@ -383,16 +382,13 @@ Function Add-Tool() {
     $version_command = if ($tool -eq 'phpstan') { "$bin_dir\$tool.bat" } else { $tool }
     $tool_version = Get-ToolVersion $version_command $ver_param
     $message = "Added $tool $tool_version"
-    if ($tool -eq 'phpstan') {
-      & "$php_dir\php.exe" "$src\scripts\tools\phpstan_turbo.php" $tool_version
-      if ($LASTEXITCODE -eq 0) {
-        try {
-          Add-PieExtension phpstan_turbo "phpstan/turbo:$tool_version" $pie_bytes >$null 2>&1
-          $message = "Added $tool and turbo $tool_version"
-        } catch {
-          Add-Log $cross $tool "$message but could not install turbo"
-          return
-        }
+    if ($tool -eq 'phpstan' -and (Test-PhpStanTurbo $tool_version)) {
+      try {
+        Add-PieExtension phpstan_turbo "phpstan/turbo:$tool_version" $pie_bytes >$null 2>&1
+        $message = "Added $tool and turbo $tool_version"
+      } catch {
+        Add-Log $cross $tool "$message but could not install turbo"
+        return
       }
     }
     Add-Log $tick $tool $message

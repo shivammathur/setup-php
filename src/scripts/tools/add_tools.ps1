@@ -4,6 +4,7 @@ $composer_bin = "$composer_home\vendor\bin"
 $composer_json = "$composer_home\composer.json"
 $composer_lock = "$composer_home\composer.lock"
 $skip_composer_github_auth = $false
+$pie_url = 'https://github.com/php/pie/releases/latest/download/pie.phar'
 
 # Function to configure composer.
 Function Edit-ComposerConfig() {
@@ -271,7 +272,8 @@ Function Add-Tool() {
     [Parameter(Position = 3, Mandatory = $false)]
     $skip_composer_github_auth,
     [Parameter(Position = 4, Mandatory = $false)]
-    $checksum
+    $checksum,
+    [byte[]] $prefetched
   )
   $checksum_regex = '^sha(256|512):[0-9a-fA-F]+$'
   if("$ver_param" -match $checksum_regex) {
@@ -294,7 +296,10 @@ Function Add-Tool() {
   $cache_path = "$env:TEMP\$tool-$cache_key$tool_ext"
   $use_cache = -not (Test-MutableToolUrl $urls[0])
   $status_code = 200
-  if ($use_cache -and (Test-Path $cache_path -PathType Leaf)) {
+  $pie_client = $null
+  if ($tool -eq 'pie' -and $prefetched -and -not $checksum) {
+    [IO.File]::WriteAllBytes($tool_path, $prefetched)
+  } elseif ($use_cache -and (Test-Path $cache_path -PathType Leaf)) {
     if($checksum -and -not(Test-ToolChecksum $cache_path $checksum)) {
       Remove-Item $cache_path -Force -ErrorAction SilentlyContinue
       $status_code = 'checksum_mismatch'
@@ -305,6 +310,14 @@ Function Add-Tool() {
     $backup_path = "$tool_path.bak"
     if (Test-Path $tool_path) { Copy-Item $tool_path -Destination $backup_path -Force }
     $user_agent = "setup-php ($env:RUNNER_OS; $env:RUNNER_ARCH; +https://setup-php.com)"
+    if ($tool -eq 'phpstan' -and -not (Test-Path "$bin_dir\pie" -PathType Leaf)) {
+      & "$php_dir\php.exe" "$src\scripts\tools\phpstan_turbo.php" $urls[0]
+      if ($LASTEXITCODE -eq 0) {
+        $pie_client = [Net.Http.HttpClient]::new()
+        $pie_client.DefaultRequestHeaders.UserAgent.ParseAdd($user_agent)
+        $pie_download = $pie_client.GetByteArrayAsync($pie_url)
+      }
+    }
     foreach ($url in $urls){
       try {
         $status_code = (Invoke-WebRequest -Passthru -Uri $url -UserAgent $user_agent -OutFile $tool_path).StatusCode
@@ -340,6 +353,16 @@ Function Add-Tool() {
     Remove-Item $backup_path -Force -ErrorAction SilentlyContinue
   }
 
+  $pie_bytes = $null
+  if ($pie_client) {
+    try {
+      if ($status_code -eq 200) { $pie_bytes = $pie_download.GetAwaiter().GetResult() }
+    } catch {
+      # Add-PieExtension will use the regular download and release fallback.
+    } finally {
+      $pie_client.Dispose()
+    }
+  }
   if($status_code -eq 'checksum_mismatch') {
     if($tool -eq "composer") {
       $env:fail_fast = 'true'
@@ -364,7 +387,7 @@ Function Add-Tool() {
       & "$php_dir\php.exe" "$src\scripts\tools\phpstan_turbo.php" $tool_version
       if ($LASTEXITCODE -eq 0) {
         try {
-          Add-PieExtension phpstan_turbo "phpstan/turbo:$tool_version"
+          Add-PieExtension phpstan_turbo "phpstan/turbo:$tool_version" $pie_bytes
         } catch {
           Add-Log $cross phpstan_turbo "Could not install Turbo for PHPStan $tool_version. $_"
         }

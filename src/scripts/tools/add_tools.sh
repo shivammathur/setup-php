@@ -4,6 +4,7 @@ export composer_bin="$composer_home/vendor/bin"
 export composer_json="$composer_home/composer.json"
 export composer_lock="$composer_home/composer.lock"
 skip_composer_github_auth=false
+pie_url=https://github.com/php/pie/releases/latest/download/pie.phar
 
 # Function to extract tool version.
 get_tool_version() {
@@ -236,7 +237,7 @@ add_tool() {
   tool=$2
   ver_param=$3
   checksum=
-  local arg
+  local arg pie_pid='' pie_file=''
   for arg in "$@"; do
     [[ "$arg" =~ ^sha(256|512):[0-9a-fA-F]+$ ]] && checksum="$arg"
   done
@@ -259,6 +260,10 @@ add_tool() {
   cache_path="$tool_cache_path_dir/${tool}-${cache_key}"
   use_cache=true
   is_mutable_tool_url "${url[0]}" && use_cache=false
+  if [ "$tool" = pie ] && [ -z "$checksum" ] && [ -s "${4:-}" ]; then
+    cache_path=$4
+    use_cache=true
+  fi
   status_code="200"
   if [ "$use_cache" = "true" ] && [ -f "$cache_path" ]; then
     if [ -n "$checksum" ] && ! verify_checksum "$cache_path" "$checksum"; then
@@ -272,6 +277,10 @@ add_tool() {
     # Tools are single files, so let servers gzip them in transit when curl can decode it.
     local curl_opts=("${curl_opts[@]}")
     curl -V | grep -qw libz && curl_opts+=(--compressed)
+    if [ "$tool" = phpstan ] && [ ! -f "$tool_path_dir/pie" ] && pie_file=$(mktemp); then
+      (php "${scripts:?}/tools/phpstan_turbo.php" "${url[0]}" && download_tool "$pie_file" "$pie_url" >/dev/null) &
+      pie_pid=$!
+    fi
     status_code=$(download_tool "$tool_path" "${url[@]}")
     if [ "$status_code" != "200" ] && [[ "${url[0]}" =~ ^https://github\.com/[^/]+/[^/]+/releases/latest/download/[^/?#]+$ ]]; then
       local release_url
@@ -297,19 +306,26 @@ add_tool() {
     fi
     sudo rm -f "$tool_path.bak"
   fi
+  if [ -n "$pie_pid" ] && ! wait "$pie_pid"; then
+    rm -f "$pie_file"
+    pie_file=
+  fi
   if [ "$status_code" = "200" ]; then
     add_tools_helper "$tool"
     tool_version=$(PATH="$tool_path_dir:$PATH" get_tool_version "$tool" "$ver_param")
     sudo ln -sfn "$tool_path" "$tool_cache_path_dir/$tool" 2>/dev/null || true
     add_log "${tick:?}" "$tool" "Added $tool $tool_version"
     if [ "$tool" = phpstan ] && php "${scripts:?}/tools/phpstan_turbo.php" "$tool_version"; then
-      if pie_install phpstan_turbo "phpstan/turbo:$tool_version"; then
+      if pie_install phpstan_turbo "phpstan/turbo:$tool_version" "$pie_file"; then
         add_log "$tick" phpstan_turbo "Installed and enabled"
       else
         add_log "$cross" phpstan_turbo "Could not install Turbo for PHPStan $tool_version"
       fi
+    elif [ -n "$pie_file" ]; then
+      rm -f "$pie_file"
     fi
   else
+    [ -z "$pie_file" ] || rm -f "$pie_file"
     if [ "$tool" = "composer" ]; then
       export fail_fast=true
     fi

@@ -196,8 +196,10 @@ get_pecl_version() {
 # Install a prebuilt extension with PIE and enable it for the selected PHP.
 pie_install() (
   local extension=$1 package=$2 pie_path="${tool_path_dir:?}/pie"
+  local prefetched=${3:-}
+  [ -z "$prefetched" ] || trap 'rm -f "$prefetched"' EXIT
   if [ ! -f "$pie_path" ]; then
-    add_tool https://github.com/php/pie/releases/latest/download/pie.phar pie '-V' || return 1
+    add_tool "${pie_url:?}" pie '-V' "$prefetched" || return 1
   fi
   local pie_args=(install "$package" --no-interaction --skip-enable-extension --no-build-tools-check --no-system-dependencies-check
     "--with-php-config=${php_config:?}" --suppress-download-url-method=composer-default

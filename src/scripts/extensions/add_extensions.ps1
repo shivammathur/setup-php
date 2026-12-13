@@ -87,10 +87,10 @@ Function Add-ExtensionFromGithub {
 
 # Install a prebuilt extension with PIE and enable it for the selected PHP.
 Function Add-PieExtension {
-  Param ([string] $extension, [string] $package)
+  Param ([string] $extension, [string] $package, [byte[]] $prefetched)
   $pie_path = Join-Path $bin_dir 'pie'
   if (-not (Test-Path $pie_path -PathType Leaf)) {
-    Add-Tool https://github.com/php/pie/releases/latest/download/pie.phar pie '-V'
+    Add-Tool $pie_url pie '-V' -Prefetched $prefetched
   }
   $pie_args = @('install', $package, '--no-interaction', '--skip-enable-extension', '--no-build-tools-check', '--no-system-dependencies-check',
     "--with-php-path=$php_dir\php.exe", '--suppress-download-url-method=composer-default',

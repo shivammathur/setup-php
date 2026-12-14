@@ -340,7 +340,8 @@ add_list() (
   if check_lists "$ppa_url" "$package_dist" "${options[mirror]:-$mirror_url}"; then
     previous=$check_lists_file
     merged=$(merge_components "$check_lists_components" "$branches")
-    if [[ "$merged" = "$check_lists_components" ]] && { [[ -z "$force" || "$previous" != "$active" ]] || ! grep -Fq "${options[keyring]:-}" "$active"; }; then
+    if [[ "$merged" = "$check_lists_components" && ( "$check_lists_url" != mirror+file:* || -s "${check_lists_url#mirror+file:}" ) ]] &&
+       { [[ -z "$force" || "$previous" != "$active" ]] || ! grep -Fq "${options[keyring]:-}" "$active"; }; then
       update_lists "$ppa" "$previous" "$check_lists_url|$package_dist|$branches" "${7:-}" && return 0
       [[ -n "$mirror_url" ]] || return 1
       if [[ "$check_lists_url" = "${ppa_url%/}" ]]; then urls=("$mirror_url" "$ppa_url"); fi

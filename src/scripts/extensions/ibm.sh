@@ -83,7 +83,6 @@ add_cli_driver() {
 add_ibm_helper() {
   export IBM_DB_HOME="$ibm_cli"
   export LD_LIBRARY_PATH="$IBM_DB_HOME/lib"
-  add_env DYLD_LIBRARY_PATH "$IBM_DB_HOME/lib"
   if ! shared_extension "$ext"; then
     status='Installed and enabled'
     local configure_flag
@@ -95,10 +94,15 @@ add_ibm_helper() {
     read -r "${ext}_CONFIGURE_PREFIX_OPTS" <<< "SED=sed"
     read -r "${ext}_CONFIGURE_OPTS" <<< "--with-php-config=$(command -v php-config) $configure_flag"
     patch_phpize
-    add_extension_from_source "$ext" https://github.com php "pecl-database-$ext" master extension get
+    # The build checks that PHP can load the module before we fix its library path.
+    DYLD_FALLBACK_LIBRARY_PATH="$IBM_DB_HOME/lib" \
+      add_extension_from_source "$ext" https://github.com php "pecl-database-$ext" master extension get
     restore_phpize
   else
     enable_extension "$ext" extension
+  fi
+  if [ "$os" = "Darwin" ] && otool -L "${ext_dir:?}/$ext.so" | grep -q '^[[:space:]]*libdb2\.dylib '; then
+    sudo install_name_tool -change libdb2.dylib "$IBM_DB_HOME/lib/libdb2.dylib" "$ext_dir/$ext.so"
   fi
 }
 

@@ -268,6 +268,7 @@ add_php_config() {
   elif [ "$ini" = "none" ]; then
     echo '' | sudo tee "${ini_file[@]}" >/dev/null 2>&1
   fi
+  sudo rm -f /tmp/php"${version:?}"_extensions
 }
 
 # Function to get scan directory.

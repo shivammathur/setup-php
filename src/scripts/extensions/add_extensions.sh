@@ -208,10 +208,14 @@ add_pie_dependency() {
   . "${scripts:?}/tools/phpstan.sh"
   for release in "$@"; do
     supports_phpstan_turbo "$release" || continue
-    if [ -f "$tool_path_dir/pie" ]; then
-      pie_path="$tool_path_dir/pie"
+    if [ -x "$tool_path_dir/pie" ]; then
       add_tools_helper pie >/dev/null 2>&1
-    elif pie_file=$(mktemp); then
+      if supports_pie_binaries "$(get_tool_version "$tool_path_dir/pie" -V)"; then
+        pie_path="$tool_path_dir/pie"
+        break
+      fi
+    fi
+    if pie_file=$(mktemp); then
       download_tool "$pie_file" "$pie_url" >/dev/null &
       pie_pid=$!
       trap 'wait "$pie_pid" 2>/dev/null || true; rm -f "$pie_file"' EXIT

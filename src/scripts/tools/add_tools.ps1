@@ -369,7 +369,8 @@ Function Add-Tool() {
     }
     if ($tool -eq 'pie') {
       $script:pie_path = $tool_path
-      $tool_version = Get-ToolVersion "$bin_dir\$tool.bat" $ver_param
+      $script:pie_version = Get-ToolVersion "$bin_dir\$tool.bat" $ver_param
+      $tool_version = $pie_version
     } else {
       $tool_version = Get-ToolVersion $tool $ver_param
     }

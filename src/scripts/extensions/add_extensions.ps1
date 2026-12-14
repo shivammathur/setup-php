@@ -96,14 +96,16 @@ Function Add-PieDependency {
   . "$src\scripts\tools\phpstan.ps1"
   foreach ($release in $args) {
     if (-not (Test-PhpStanTurbo $release)) { continue }
-    if (Test-Path "$bin_dir\pie" -PathType Leaf) {
-      $script:pie_path = "$bin_dir\pie"
+    if ((Test-Path "$bin_dir\pie" -PathType Leaf) -and (Test-Path "$bin_dir\pie.bat" -PathType Leaf)) {
       Add-ToolsHelper pie >$null 2>&1
-    } else {
-      $script:pie_client = [Net.Http.HttpClient]::new()
-      $pie_client.DefaultRequestHeaders.UserAgent.ParseAdd($tool_user_agent)
-      $script:pie_download = $pie_client.GetByteArrayAsync($url)
+      if (Test-PieBinaries (Get-ToolVersion "$bin_dir\pie.bat" '-V')) {
+        $script:pie_path = "$bin_dir\pie"
+        break
+      }
     }
+    $script:pie_client = [Net.Http.HttpClient]::new()
+    $pie_client.DefaultRequestHeaders.UserAgent.ParseAdd($tool_user_agent)
+    $script:pie_download = $pie_client.GetByteArrayAsync($url)
     break
   }
 }

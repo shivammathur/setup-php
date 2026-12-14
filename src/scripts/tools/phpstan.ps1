@@ -1,7 +1,13 @@
+# PIE 1.5 added --suppress-download-url-method for prebuilt binaries.
+Function Test-PieBinaries($release) {
+  return ($release -as [version]) -ge [version]'1.5.0'
+}
+
 # Check the requested version before prefetching PIE and the installed version before using it.
 Function Test-PhpStanTurbo {
   Param([string] $release)
 
+  if ($pie_version -and -not (Test-PieBinaries $pie_version)) { return $false }
   if ([version]$version -lt [version]'8.2' -or $version -match $nightly_versions -or $installed.Architecture -ne 'x64') {
     return $false
   }

@@ -9,9 +9,15 @@ phpstan_version_ge() {
   (( 10#${current%%.*} > 10#${minimum%%.*} ))
 }
 
+# PIE 1.5 added --suppress-download-url-method for prebuilt binaries.
+supports_pie_binaries() {
+  [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && phpstan_version_ge "$1" 1.5.0
+}
+
 # Check the requested version before prefetching PIE and the installed version before using it.
 supports_phpstan_turbo() {
   local release=$1 minimum=2.2.6 config
+  if [[ -n "${pie_version:-}" ]] && ! supports_pie_binaries "$pie_version"; then return 1; fi
   # Prebuilt Turbo binaries crash during analysis with the ASAN allocator.
   [[ -n "${asan:-}" || "${version:?}" =~ ${nightly_versions:?} ]] && return 1
   phpstan_version_ge "$version" 8.2 || return 1

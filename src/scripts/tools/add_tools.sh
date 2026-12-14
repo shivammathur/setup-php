@@ -311,7 +311,8 @@ add_tool() {
     fi
     if [ "$tool" = pie ]; then
       pie_path=$tool_path
-      tool_version=$(get_tool_version "$pie_path" "$ver_param")
+      pie_version=$(get_tool_version "$pie_path" "$ver_param")
+      tool_version=$pie_version
     else
       tool_version=$(get_tool_version "$tool" "$ver_param")
     fi

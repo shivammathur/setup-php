@@ -64,7 +64,9 @@ enable_extension() {
         priority="${3:-20}";
         mod_priority_line="$(grep -E "^$1=" "${src:?}/configs/mod_priority")";
         [ -n "$mod_priority_line" ] && priority=$(echo "$mod_priority_line" | cut -d'=' -f 2)
-        (echo "; priority=$priority"; echo "$2=${ext_dir:?}/$1.so") | sudo tee "$mod" >/dev/null
+        local module="${ext_dir:?}/$1.so"
+        [ "$1" != phpstan_turbo ] || module="$1.so"
+        (echo "; priority=$priority"; echo "$2=$module") | sudo tee "$mod" >/dev/null
       fi
       sudo phpenmod -v "$version" "$1" >/dev/null 2>&1
     else

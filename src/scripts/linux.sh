@@ -338,6 +338,14 @@ setup_php() {
     exit 1
   fi
   ini_dir="$(php_ini_path)"
+  # NTS and ZTS share the module INI but use different extension directories.
+  local turbo_ini="$ini_dir/../mods-available/phpstan_turbo.ini"
+  if [ -f "$turbo_ini" ]; then
+    if grep -q '^extension=/usr/lib/php/' "$turbo_ini"; then
+      sudo sed -Ei 's@^extension=/usr/lib/php/[^/]+/phpstan_turbo\.so$@extension=phpstan_turbo.so@' "$turbo_ini"
+    fi
+    [ -f "$ext_dir/phpstan_turbo.so" ] || sudo phpdismod -v "$version" phpstan_turbo
+  fi
   scan_dir="$ini_dir"/conf.d
   pecl_file="$scan_dir"/99-pecl.ini
   semver="$(php_semver)"

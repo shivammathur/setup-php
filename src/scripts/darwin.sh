@@ -204,7 +204,7 @@ setup_cached_versions() {
 }
 
 # Function to setup PHP 5.6 and newer using Homebrew.
-add_php() {
+add_php() (
   local exit_code php_alias
   action=$1
   existing_version=$2
@@ -242,7 +242,7 @@ add_php() {
     }
   fi
   brew link --force --overwrite "$php_keg" || (sudo chown -R "$(id -un)":"$(id -gn)" "$brew_prefix" && brew link --force --overwrite "$php_keg")
-}
+)
 
 # Function to get formula suffix
 get_php_formula_suffix() {

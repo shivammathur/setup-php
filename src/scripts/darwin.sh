@@ -186,7 +186,9 @@ update_dependencies() {
 get_brewed_php() {
   cellar="$brew_prefix"/Cellar
   php_cellar="$cellar"/php
-  if [ -d "$cellar" ] && ! [[ "$(find "$cellar" -maxdepth 1 -name "php@$version*" | wc -l 2>/dev/null)" -eq 0 ]]; then
+  if [ -z "$php_config" ] || grep -Eq -- '--enable-((maintainer-)?zts|debug)' "$php_config"; then
+    echo 'false'
+  elif [ -d "$cellar" ] && ! [[ "$(find "$cellar" -maxdepth 1 -name "php@$version*" | wc -l 2>/dev/null)" -eq 0 ]]; then
     php_semver
   elif [ -d "$php_cellar" ] && ! [[ "$(find "$php_cellar" -maxdepth 1 -name "$version*" | wc -l 2>/dev/null)" -eq 0 ]]; then
     php_semver

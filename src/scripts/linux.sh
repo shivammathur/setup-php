@@ -100,13 +100,29 @@ filter_packages() {
   done
 }
 
+# Use compatible PECL releases when the apt repository lacks older PHP packages.
+install_pecl_fallback() {
+  local release=$1
+  case "$version-$1" in
+    7.[01]-ast) release=ast-1.0.16 ;;
+    7.3-ds) release=ds-1.3.0 ;;
+    7.0-swoole) release=swoole-4.3.6 ;;
+    7.1-swoole) release=swoole-4.5.11 ;;
+    7.[2-4]-swoole) release=swoole-4.8.13 ;;
+    8.0-swoole) release=swoole-5.1.8 ;;
+    8.1-swoole) release=swoole-6.1.10 ;;
+  esac
+  [[ "$version-$1" = 8.[01]-swoole ]] && install_packages libbrotli-dev
+  pecl_install "$release"
+}
+
 # Helper function to add an extension.
 add_extension_helper() {
   local extension=$1
   packages=(php"$version"-"$extension")
   add_ppa ondrej/php >/dev/null 2>&1 || update_ppa ondrej/php
   [ "${debug:?}" = "debug" ] && check_package php"$version"-"$extension"-dbgsym && packages+=(php"$version"-"$extension"-dbgsym)
-  (check_package "${packages[0]}" && install_packages "${packages[@]}") || pecl_install "$extension"
+  (check_package "${packages[0]}" && install_packages "${packages[@]}") || install_pecl_fallback "$extension"
   add_extension_log "$extension" "Installed and enabled"
   sudo chmod 777 "${ini_file[@]}"
 }

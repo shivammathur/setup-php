@@ -6,11 +6,12 @@ add_sudo() {
   fi
 }
 
-# Function to select the package installer.
+# Function to configure apt-get.
 set_apt_install() {
-  local apt=apt-get
-  command -v apt-fast >/dev/null && apt=apt-fast
-  apt_install="sudo $debconf_fix $apt install -y --no-install-recommends -o Dpkg::Options::=--force-confnew"
+  apt_install="sudo $debconf_fix apt-get install \
+    -y \
+    --no-install-recommends \
+    -o Dpkg::Options::=--force-confnew"
 }
 
 # Function to setup environment for self-hosted runners.

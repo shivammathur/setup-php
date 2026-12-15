@@ -4,6 +4,9 @@ $composer_bin = "$composer_home\vendor\bin"
 $composer_json = "$composer_home\composer.json"
 $composer_lock = "$composer_home\composer.lock"
 $skip_composer_github_auth = $false
+$pie_path = $null
+$pie_url = $null
+$pie_version = $null
 $tool_user_agent = "setup-php ($env:RUNNER_OS; $env:RUNNER_ARCH; +https://setup-php.com)"
 
 # Function to configure composer.
@@ -381,6 +384,57 @@ Function Add-Tool() {
     }
     Add-Log $cross $tool "Could not add $tool"
   }
+}
+
+# PIE 1.5 added --suppress-download-url-method for prebuilt binaries.
+Function Test-PieBinaries($release) {
+  return ($release -as [version]) -ge [version]'1.5.0'
+}
+
+# Reuse a compatible PIE or overlap its download with the tool PHAR.
+Function Start-PieDownload {
+  if ((Test-Path "$bin_dir\pie" -PathType Leaf) -and (Test-Path "$bin_dir\pie.bat" -PathType Leaf)) {
+    Add-ToolsHelper pie >$null 2>&1
+    if (Test-PieBinaries (Get-ToolVersion "$bin_dir\pie.bat" '-V')) {
+      $script:pie_path = "$bin_dir\pie"
+      return
+    }
+  }
+  $script:pie_client = [Net.Http.HttpClient]::new()
+  $pie_client.DefaultRequestHeaders.UserAgent.ParseAdd($tool_user_agent)
+  $script:pie_download = $pie_client.GetByteArrayAsync($pie_url)
+}
+
+# Install implicit PIE only after the requesting PHAR has been verified.
+Function Add-ImplicitPie {
+  $prefetched = $null
+  if ($pie_client) {
+    try {
+      $prefetched = $pie_download.GetAwaiter().GetResult()
+    } catch {
+      # Retry with the regular download and release fallback.
+    } finally {
+      $pie_client.Dispose()
+    }
+  }
+  Add-Tool $pie_url pie '-V' -Prefetched $prefetched
+}
+
+# The tool decides which releases use PIE and configures the installed PHAR.
+Function Add-ToolWithPie {
+  Param([string] $url, [string] $name, [string] $ver_param, [string] $release, [string] $checksum)
+  if ($pie_url -and -not $pie_path -and -not $pie_download -and (& "Test-${name}Pie" $release)) {
+    Start-PieDownload
+  }
+  $tool_version = $null
+  Add-Tool $url $name $ver_param -Checksum $checksum -InstalledVersion ([ref]$tool_version)
+  if ($null -eq $tool_version) { return }
+  $use_pie = & "Test-${name}Pie" $tool_version
+  if ($use_pie -and $pie_url -and -not $pie_path) {
+    Add-ImplicitPie >$null 2>&1
+  }
+  if ($pie_version -and -not (Test-PieBinaries $pie_version)) { $use_pie = $false }
+  & "Add-$name" $tool_version $use_pie
 }
 
 Function Add-ComposerToolHelper() {

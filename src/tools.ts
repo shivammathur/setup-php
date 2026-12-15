@@ -48,6 +48,7 @@ export interface ToolData {
   type?: string;
   function?: ToolFunction;
   alias?: string;
+  requires_pie?: boolean;
   url: string;
   uri?: string;
   error?: string;
@@ -68,6 +69,7 @@ interface ToolConfig {
   type?: string;
   function?: ToolFunction;
   alias?: string;
+  requires_pie?: boolean;
   domain?: string;
   extension?: string;
   fetch_latest?: 'true' | 'false';
@@ -300,12 +302,26 @@ export async function getRelease(
     : data.tool;
 }
 
+function getToolConfigs(): Record<string, ToolConfig> {
+  const file = path.join(dirname, '../src/configs/tools.json');
+  const configs: Record<string, ToolConfig> = JSON.parse(
+    fs.readFileSync(file, 'utf8')
+  );
+  for (const [tool, config] of Object.entries(configs)) {
+    if (config.alias) configs[config.alias] ??= {...config, tool};
+  }
+  return configs;
+}
+
 /**
- * Install Composer first, then any explicit PIE pin or the dependency for PHPStan.
+ * Install Composer first and hoist PIE when requested or required by a tool.
  *
  * @param tools_list
  */
-export async function filterList(tools_list: string[]): Promise<string[]> {
+export async function filterList(
+  tools_list: string[],
+  configs = getToolConfigs()
+): Promise<string[]> {
   const regex_any = /^composer($|:.*)/;
   const regex_valid =
     /^composer:?($|preview$|snapshot$|v?\d+(\.\d+)?$|v?\d+\.\d+\.\d+[\w-]*$)/;
@@ -323,7 +339,8 @@ export async function filterList(tools_list: string[]): Promise<string[]> {
       if (!pie || tool !== 'pie') pie = tool;
       return false;
     }
-    if (/^phpstan(:|$)/.test(parsed.release) && !parsed.error) {
+    const name = parsed.release.split(':')[0];
+    if (!parsed.error && configs[name]?.requires_pie) {
       pie ??= 'pie';
     }
     return true;
@@ -395,6 +412,23 @@ export async function addArchive(data: ToolData): Promise<string> {
     (await utils.joins(data.url, data.tool, data.version_parameter)) +
     (data.checksum ? ' ' + data.checksum : '')
   );
+}
+
+/**
+ * Load the tool's compatibility and setup hooks for a PHAR that uses PIE.
+ */
+async function addToolWithPie(data: ToolData): Promise<string> {
+  const file = data.tool + (await utils.scriptExtension(data.os));
+  const src = path.join(dirname, '../src/scripts/tools', file);
+  const command = await utils.getCommand(data.os, 'tool_with_pie');
+  const args = [
+    data.url,
+    data.tool,
+    data.version_parameter,
+    data.version || 'latest'
+  ];
+  if (data.checksum) args.push(data.checksum);
+  return '. ' + utils.safeArg(src, data.os) + '\n' + command + args.join(' ');
 }
 
 /**
@@ -652,11 +686,9 @@ export async function addWPCLI(data: ToolData): Promise<string> {
 export async function getData(
   release: string,
   php_version: string,
-  os: string
+  os: string,
+  configs = getToolConfigs()
 ): Promise<ToolData> {
-  const json_file_path = path.join(dirname, '../src/configs/tools.json');
-  const json_file: string = fs.readFileSync(json_file_path, 'utf8');
-  const json_objects: Record<string, ToolConfig> = JSON.parse(json_file);
   release = release.replace(/\s+/g, '');
   const checksum_data = extractChecksum(release);
   release = checksum_data.release;
@@ -664,25 +696,16 @@ export async function getData(
   const tool = parts[0];
   const version = parts[1];
   let config: ToolConfig & {tool: string};
-  if (Object.hasOwn(json_objects, tool)) {
-    config = {...json_objects[tool], tool};
+  if (Object.hasOwn(configs, tool)) {
+    config = {tool, ...configs[tool]};
+  } else if (tool.includes('/')) {
+    config = {
+      tool: tool.split('/')[1],
+      repository: tool,
+      type: 'composer'
+    };
   } else {
-    const key: string | undefined = Object.keys(json_objects).find(
-      (key: string) => {
-        return json_objects[key].alias == tool;
-      }
-    );
-    if (key) {
-      config = {...json_objects[key], tool: key};
-    } else if (tool.includes('/')) {
-      config = {
-        tool: tool.split('/')[1],
-        repository: tool,
-        type: 'composer'
-      };
-    } else {
-      config = {tool};
-    }
+    config = {tool};
   }
   const github = 'https://github.com';
   const domain = config.domain ?? github;
@@ -709,6 +732,7 @@ export async function getData(
     packagist: config.packagist ?? config.repository ?? '',
     type: config.type,
     function: config.function,
+    requires_pie: config.requires_pie,
     alias: config.alias
   };
   data.checksum = checksum_data.checksum;
@@ -742,16 +766,12 @@ export const functionRecord: Record<
 /**
  * Function to check if a tool supports checksum verification
  *
- * PHPStan delegates its PHAR download to the same installer as other archives.
- *
  * @param data
  */
 export async function supportsChecksum(data: ToolData): Promise<boolean> {
   switch (data.type) {
     case 'phar':
       return true;
-    case 'custom-package':
-      return data.tool === 'phpstan';
     case 'custom-function':
       return !['pecl', 'dev_tools'].includes(data.function ?? '');
     default:
@@ -778,13 +798,10 @@ export async function addTools(
     script += await utils.stepLog('Setup Tools', os);
   }
   const requested = await utils.CSVArray(tools_csv);
-  const tools_list = await filterList(requested);
-  const implicit_pie = tools_list[1] === 'pie' && !requested.includes('pie');
-  const tools: ToolData[] = [];
+  const configs = getToolConfigs();
+  const tools_list = await filterList(requested, configs);
   for (const release of tools_list) {
-    tools.push(await getData(release, php_version, os));
-  }
-  for (const data of tools) {
+    const data = await getData(release, php_version, os, configs);
     script += '\n';
     switch (true) {
       case data.error !== undefined:
@@ -798,17 +815,15 @@ export async function addTools(
           data.os
         );
         break;
-      case implicit_pie && data.tool === 'pie' && data.type === 'phar': {
-        const versions = tools
-          .filter(
-            t => t.tool === 'phpstan' && t.type === 'custom-package' && !t.error
-          )
-          .map(t => t.version);
+      case release === 'pie' && !requested.includes('pie'):
+        // Only an implicit dependency may fall back to the default PIE URL.
         script +=
-          (await utils.getCommand(os, 'pie_dependency')) +
-          (await utils.joins(data.url, ...versions));
+          (os === 'win32' ? '$pie_url = ' : 'pie_url=') +
+          JSON.stringify(data.url);
         break;
-      }
+      case 'phar' === data.type && data.requires_pie:
+        script += await addToolWithPie(data);
+        break;
       case 'phar' === data.type:
         script += await addArchive(data);
         break;

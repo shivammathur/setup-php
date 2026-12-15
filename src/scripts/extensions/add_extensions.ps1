@@ -85,47 +85,9 @@ Function Add-ExtensionFromGithub {
   }
 }
 
-# Only a successful tool install or an implicit dependency may supply PIE.
-$pie_path = $null
-$pie_url = $null
-
-# Fetch implicit PIE in parallel. Wait for the verified PHAR before installing it.
-Function Add-PieDependency {
-  Param ([string] $url)
-  $script:pie_url = $url
-  . "$src\scripts\tools\phpstan.ps1"
-  foreach ($release in $args) {
-    if (-not (Test-PhpStanTurbo $release)) { continue }
-    if ((Test-Path "$bin_dir\pie" -PathType Leaf) -and (Test-Path "$bin_dir\pie.bat" -PathType Leaf)) {
-      Add-ToolsHelper pie >$null 2>&1
-      if (Test-PieBinaries (Get-ToolVersion "$bin_dir\pie.bat" '-V')) {
-        $script:pie_path = "$bin_dir\pie"
-        break
-      }
-    }
-    $script:pie_client = [Net.Http.HttpClient]::new()
-    $pie_client.DefaultRequestHeaders.UserAgent.ParseAdd($tool_user_agent)
-    $script:pie_download = $pie_client.GetByteArrayAsync($url)
-    break
-  }
-}
-
 # Install a prebuilt extension with PIE and enable it for the selected PHP.
 Function Add-PieExtension {
   Param ([string] $extension, [string] $package)
-  if (-not $pie_path -and $pie_url) {
-    $prefetched = $null
-    if ($pie_client) {
-      try {
-        $prefetched = $pie_download.GetAwaiter().GetResult()
-      } catch {
-        # Retry with the regular download and release fallback.
-      } finally {
-        $pie_client.Dispose()
-      }
-    }
-    Add-Tool $pie_url pie '-V' -Prefetched $prefetched
-  }
   if (-not $pie_path) { throw 'PIE was not installed' }
   $pie_args = @('install', $package, '--no-interaction', '--skip-enable-extension', '--no-build-tools-check', '--no-system-dependencies-check',
     "--with-php-path=$php_dir\php.exe", '--suppress-download-url-method=composer-default',

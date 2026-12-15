@@ -262,8 +262,10 @@
     "version_prefix": ""
   },
   "phpstan": {
-    "type": "custom-package",
-    "repository": "phpstan/phpstan"
+    "type": "phar",
+    "repository": "phpstan/phpstan",
+    "version_parameter": "-V",
+    "requires_pie": true
   },
   "protoc": {
     "type": "custom-package",

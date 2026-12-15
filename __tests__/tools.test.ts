@@ -248,6 +248,21 @@ describe('Tools tests', () => {
     }
   );
 
+  it('hoists one PIE dependency for tools that declare it', async () => {
+    const configs = {first: {requires_pie: true}, second: {requires_pie: true}};
+    const input = ['first:1.0.0', 'second'];
+    expect(await tools.filterList(input, configs)).toEqual([
+      'composer',
+      'pie',
+      ...input
+    ]);
+    expect(await tools.filterList([...input, 'pie:1.6.4'], configs)).toEqual([
+      'composer',
+      'pie:1.6.4',
+      ...input
+    ]);
+  });
+
   it.each`
     input_list                                          | filtered_list
     ${'a, phpstan'}                                     | ${'composer, pie, a, phpstan'}
@@ -401,7 +416,8 @@ describe('Tools tests', () => {
     unsetComposerAuthEnv();
     for (const os of ['linux', 'darwin', 'win32']) {
       const data = await tools.getData(release, '8.0', os);
-      expect(data.type).toBe('custom-package');
+      expect(data.type).toBe('phar');
+      expect(data.requires_pie).toBe(true);
       expect(data.version).toBe(resolved);
       expect(data.release).toContain('phpstan');
     }
@@ -664,7 +680,7 @@ describe('Tools tests', () => {
         'add_tool https://github.com/humbug/php-scoper/releases/latest/download/php-scoper.phar php-scoper "--version"',
         'add_tool https://github.com/phpDocumentor/phpDocumentor/releases/latest/download/phpDocumentor.phar phpDocumentor "--version"',
         'add_composer_tool phplint phplint overtrue/',
-        'add_phpstan latest',
+        'add_tool_with_pie https://github.com/phpstan/phpstan/releases/latest/download/phpstan.phar phpstan "-V" latest',
         'add_tool https://phar.phpunit.de/phpunit-7.4.0.phar,https://phar.phpunit.de/phpunit-7.phar phpunit "--version"',
         'add_pecl',
         'add_tool https://www.phing.info/get/phing-latest.phar phing "-v"',
@@ -846,8 +862,8 @@ describe('Tools tests', () => {
     ${'phpunit:9.5.0@sha256:' + 'a'.repeat(64)}   | ${'linux'}  | ${'add_tool https://phar.phpunit.de/phpunit-9.5.0.phar,https://phar.phpunit.de/phpunit-9.phar phpunit "--version" sha256:' + 'a'.repeat(64)}
     ${'phpunit:9.5.0@sha256:' + 'a'.repeat(64)}   | ${'win32'}  | ${'Add-Tool https://phar.phpunit.de/phpunit-9.5.0.phar,https://phar.phpunit.de/phpunit-9.phar phpunit "--version" sha256:' + 'a'.repeat(64)}
     ${'composer:2.9.8@sha256:' + 'b'.repeat(64)}  | ${'linux'}  | ${'composer 2.9.8 sha256:' + 'b'.repeat(64)}
-    ${'phpstan:2.1.31@sha256:' + 'a'.repeat(64)}  | ${'linux'}  | ${'add_phpstan 2.1.31 sha256:' + 'a'.repeat(64)}
-    ${'phpstan:2.1.31@sha512:' + 'b'.repeat(128)} | ${'win32'}  | ${'Add-Phpstan 2.1.31 sha512:' + 'b'.repeat(128)}
+    ${'phpstan:2.1.31@sha256:' + 'a'.repeat(64)}  | ${'linux'}  | ${'add_tool_with_pie https://github.com/phpstan/phpstan/releases/download/2.1.31/phpstan.phar phpstan "-V" 2.1.31 sha256:' + 'a'.repeat(64)}
+    ${'phpstan:2.1.31@sha512:' + 'b'.repeat(128)} | ${'win32'}  | ${'Add-ToolWithPie https://github.com/phpstan/phpstan/releases/download/2.1.31/phpstan.phar phpstan "-V" 2.1.31 sha512:' + 'b'.repeat(128)}
     ${'cs2pr:1.2.3@sha256:' + 'd'.repeat(64)}     | ${'linux'}  | ${'add_tool https://github.com/staabm/annotate-pull-request-from-checkstyle/releases/download/1.2.3/cs2pr cs2pr "-V" sha256:' + 'd'.repeat(64)}
     ${'deployer:7.5.12@sha256:' + 'e'.repeat(64)} | ${'linux'}  | ${'add_tool https://github.com/deployphp/deployer/releases/download/v7.5.12/deployer.phar,https://deployer.org/releases/v7.5.12/deployer.phar deployer "-V" sha256:' + 'e'.repeat(64)}
     ${'phive:0.15.3@sha512:' + 'c'.repeat(128)}   | ${'darwin'} | ${'add_tool https://github.com/phar-io/phive/releases/download/0.15.3/phive-0.15.3.phar phive "status" sha512:' + 'c'.repeat(128)}

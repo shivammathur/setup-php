@@ -1,13 +1,7 @@
-# PIE 1.5 added --suppress-download-url-method for prebuilt binaries.
-Function Test-PieBinaries($release) {
-  return ($release -as [version]) -ge [version]'1.5.0'
-}
-
 # Check the requested version before prefetching PIE and the installed version before using it.
-Function Test-PhpStanTurbo {
+Function Test-PhpstanPie {
   Param([string] $release)
 
-  if ($pie_version -and -not (Test-PieBinaries $pie_version)) { return $false }
   if ([version]$version -lt [version]'8.2' -or $version -match $nightly_versions -or $installed.Architecture -ne 'x64') {
     return $false
   }
@@ -23,19 +17,13 @@ Function Test-PhpStanTurbo {
 
 # Match Turbo to the installed PHAR, including when switching versions.
 Function Add-Phpstan {
-  Param([string] $release = 'latest', [string] $checksum)
-
-  $asset = if ($release -eq 'latest') { 'latest/download' } else { "download/$release" }
-  $url = "https://github.com/phpstan/phpstan/releases/$asset/phpstan.phar"
-  $tool_version = $null
-  Add-Tool $url phpstan '-V' -Checksum $checksum -InstalledVersion ([ref]$tool_version)
-  if ($null -eq $tool_version) { return }
+  Param([string] $tool_version, [bool] $use_pie)
 
   if (Test-Path "$ext_dir\php_phpstan_turbo.dll") {
     Disable-Extension phpstan_turbo >$null 2>&1
   }
   $message = "Added phpstan $tool_version"
-  if (Test-PhpStanTurbo $tool_version) {
+  if ($use_pie) {
     try {
       Add-PieExtension phpstan_turbo "phpstan/turbo:$tool_version" >$null 2>&1
       $message = "Added phpstan and turbo $tool_version"

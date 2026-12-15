@@ -64,8 +64,7 @@ enable_extension() {
         priority="${3:-20}";
         mod_priority_line="$(grep -E "^$1=" "${src:?}/configs/mod_priority")";
         [ -n "$mod_priority_line" ] && priority=$(echo "$mod_priority_line" | cut -d'=' -f 2)
-        local module="${ext_dir:?}/$1.so"
-        [ "$1" != phpstan_turbo ] || module="$1.so"
+        local module="${4:-${ext_dir:?}/$1.so}"
         (echo "; priority=$priority"; echo "$2=$module") | sudo tee "$mod" >/dev/null
       fi
       sudo phpenmod -v "$version" "$1" >/dev/null 2>&1
@@ -195,47 +194,9 @@ get_pecl_version() {
   echo "$response" | grep -Eio "$pattern" | head -n 1 | cut -d '>' -f 2 | cut -d '<' -f 1
 }
 
-# Only a successful tool install or an implicit dependency may supply PIE.
-pie_path=''
-pie_url=''
-
-# Fetch implicit PIE in parallel. Wait for the verified PHAR before installing it.
-add_pie_dependency() {
-  pie_url=$1
-  pie_file=''
-  pie_pid=''
-  shift
-  local release
-  # shellcheck source=src/scripts/tools/phpstan.sh
-  . "${scripts:?}/tools/phpstan.sh"
-  for release in "$@"; do
-    supports_phpstan_turbo "$release" || continue
-    if [ -x "$tool_path_dir/pie" ]; then
-      add_tools_helper pie >/dev/null 2>&1
-      if supports_pie_binaries "$(get_tool_version "$tool_path_dir/pie" -V)"; then
-        pie_path="$tool_path_dir/pie"
-        break
-      fi
-    fi
-    if pie_file=$(mktemp); then
-      download_tool "$pie_file" "$pie_url" >/dev/null &
-      pie_pid=$!
-      trap 'wait "$pie_pid" 2>/dev/null || true; rm -f "$pie_file"' EXIT
-    fi
-    break
-  done
-}
-
 # Install a prebuilt extension with PIE and enable it for the selected PHP.
 pie_install() {
-  local tool_version fail_fast=false
-  if [ -z "$pie_path" ]; then
-    [ -n "$pie_url" ] || return 1
-    if [ -n "${pie_pid:-}" ] && ! wait "$pie_pid"; then
-      rm -f "$pie_file"
-    fi
-    add_tool "$pie_url" pie '-V' --prefetched "${pie_file:-}" || return 1
-  fi
+  [ -n "${pie_path:-}" ] || return 1
   local extension=$1 package=$2
   local pie_args=(install "$package" --no-interaction --skip-enable-extension --no-build-tools-check --no-system-dependencies-check
     "--with-php-config=${php_config:?}" --suppress-download-url-method=composer-default
@@ -245,7 +206,8 @@ pie_install() {
   sudo COMPOSER_HOME="${composer_home:?}" COMPOSER_ROOT_VERSION=1.0.0 PKG_CONFIG_LIBDIR=/dev/null PKG_CONFIG_PATH= \
     "$(command -v php)" "$pie_path" "${pie_args[@]}" || return 1
   sudo rm -f /tmp/php"${version:?}"_extensions
-  enable_extension "$extension" extension || return 1
+  # Resolve prebuilt modules against the active PHP build when sharing an INI.
+  enable_extension "$extension" extension '' "$extension.so" || return 1
   check_extension "$extension"
 }
 

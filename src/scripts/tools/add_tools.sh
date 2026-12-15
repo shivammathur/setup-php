@@ -4,6 +4,11 @@ export composer_bin="$composer_home/vendor/bin"
 export composer_json="$composer_home/composer.json"
 export composer_lock="$composer_home/composer.lock"
 skip_composer_github_auth=false
+pie_path=
+pie_url=
+pie_version=
+pie_file=
+pie_pid=
 
 # Function to extract tool version.
 get_tool_version() {
@@ -329,6 +334,65 @@ add_tool() {
       add_log "$cross" "$tool" "Could not setup $tool"
     fi
   fi
+}
+
+# Compare dotted numeric versions without starting another process.
+tool_version_ge() {
+  local current=$1 minimum=$2
+  while (( 10#${current%%.*} == 10#${minimum%%.*} )); do
+    [[ "$current" == *.* ]] || return 0
+    current=${current#*.}
+    minimum=${minimum#*.}
+  done
+  (( 10#${current%%.*} > 10#${minimum%%.*} ))
+}
+
+# PIE 1.5 added --suppress-download-url-method for prebuilt binaries.
+supports_pie_binaries() {
+  [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && tool_version_ge "$1" 1.5.0
+}
+
+# Reuse a compatible PIE or overlap its download with the tool PHAR.
+prefetch_pie() {
+  if [ -x "$tool_path_dir/pie" ]; then
+    add_tools_helper pie >/dev/null 2>&1
+    if supports_pie_binaries "$(get_tool_version "$tool_path_dir/pie" -V)"; then
+      pie_path="$tool_path_dir/pie"
+      return
+    fi
+  fi
+  if pie_file=$(mktemp); then
+    download_tool "$pie_file" "$pie_url" >/dev/null &
+    pie_pid=$!
+    trap 'wait "$pie_pid" 2>/dev/null || true; rm -f "$pie_file"' EXIT
+  fi
+}
+
+# Install implicit PIE only after the requesting PHAR has been verified.
+add_implicit_pie() {
+  local tool_version fail_fast=false
+  if [ -n "$pie_pid" ] && ! wait "$pie_pid"; then
+    rm -f "$pie_file"
+  fi
+  add_tool "$pie_url" pie '-V' --prefetched "$pie_file"
+}
+
+# The tool decides which releases use PIE and configures the installed PHAR.
+add_tool_with_pie() {
+  local name=$2 tool_version use_pie=false
+  if [ -n "$pie_url" ] && [ -z "$pie_path" ] && [ -z "$pie_pid" ] && "needs_${name}_pie" "$4"; then
+    prefetch_pie
+  fi
+  add_tool "$1" "$name" "$3" --no-log "${5:-}" || return 1
+  if "needs_${name}_pie" "$tool_version"; then
+    if [ -n "$pie_url" ] && [ -z "$pie_path" ]; then
+      add_implicit_pie >/dev/null 2>&1
+    fi
+    if [ -z "$pie_version" ] || supports_pie_binaries "$pie_version"; then
+      use_pie=true
+    fi
+  fi
+  "add_$name" "$tool_version" "$use_pie"
 }
 
 # Function to setup a tool using composer in a different scope.

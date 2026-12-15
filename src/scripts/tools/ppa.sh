@@ -208,7 +208,7 @@ install_lists() (
 # Reuse a verified source only while its configuration and package indexes match.
 reuse_list() {
   local scope=(-o Dir::Etc::sourcelist=- -o Dir::Etc::sourceparts="$stage/current")
-  if [[ -n "$mirrors" && ! -s "$mirrors" ]] && grep -Fq "mirror+file:$mirrors" "$stage/current"/*; then return 1; fi
+  if [[ -n "$mirrors" && ! -s "$mirrors" ]] && grep -Fq "$mirrors" "$stage/current"/*; then return 1; fi
   # External keyrings can change independently of the source file.
   if [[ -z "$stamp" ]] || ! grep -q 'BEGIN PGP PUBLIC KEY BLOCK' "$stage/current"/*; then
     update_list
@@ -221,7 +221,9 @@ reuse_list() {
 # Find active entries by repository URL, including aliases in arbitrary files.
 check_lists() {
   local file url patterns=() aliases=${options[aliases]:-}
-  local repositories="$ppa_url ${mirror_url%/} ${options[alternate]:-} ${mirrors:+mirror+file:$mirrors}"
+  local repositories="$ppa_url ${mirror_url%/} ${options[alternate]:-} ${mirrors:+mirror+file:$mirrors mirror+copy:$mirrors}"
+  # Retire the old transport on Ubuntu, where the system archive uses mirror+file.
+  if [[ -n "$mirrors" && -n "$mirror_url" ]]; then aliases+=" mirror+file:$mirrors"; fi
   for url in $repositories $aliases; do patterns+=(-e "$url"); done
   for file in "${list_dir%/*}/sources.list" "$list_dir"/*.{list,sources}; do
     [[ -f "$file" && "${file##*/}" =~ ^[a-zA-Z0-9_.-]+$ ]] || continue
@@ -253,7 +255,8 @@ configure_mirrors() {
       sudo install -m 644 "$stage/mirrors" "$mirrors" || return 1
       created_mirrors=1
     fi
-    if cmp -s "$stage/mirrors" "$mirrors"; then urls=("mirror+file:$mirrors"); fi
+    # Keep Sury downloads separate from Ubuntu's mirror+file queue on Jammy.
+    if cmp -s "$stage/mirrors" "$mirrors"; then urls=("mirror+copy:$mirrors"); fi
   fi
   urls+=("$mirror_url")
 }

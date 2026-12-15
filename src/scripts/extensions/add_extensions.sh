@@ -246,11 +246,30 @@ pecl_install() {
   fi
 }
 
+# PHP's build header lists bundled modules even when packaged as shared extensions.
+is_bundled_extension() {
+  if ! shared_extension "$1"; then
+    php -n -r "exit(extension_loaded(\$argv[1]) ? 0 : 1);" -- "$1" >/dev/null 2>&1
+    return
+  fi
+  grep -Fiqw "COMPILE_DL_$1" "$("${php_config:?}" --include-dir)/main/php_config.h" 2>/dev/null || return 1
+
+  # A shared module such as zip can also have independent releases on PECL.
+  local ext_version
+  ext_version=$(php -n -d display_startup_errors=0 -d "$2=$1" -r "echo phpversion(\$argv[1]);" -- "$1" 2>/dev/null)
+  [[ "$ext_version" = "${semver:?}" || "$ext_version" != *.* ]] ||
+    ! get -s -n "" "https://pecl.php.net/rest/r/$1/allreleases.xml" | grep -Fiq "<v>$ext_version</v>"
+}
+
 # Function to install a specific version of PECL extension.
 add_pecl_extension() {
   local extension=$1
   local pecl_version=$2
   local prefix=$3
+  if is_bundled_extension "$extension" "$prefix"; then
+    add_extension "$extension" "$prefix"
+    return
+  fi
   if [[ $pecl_version =~ (alpha|beta|rc|snapshot|preview|devel) ]]; then
     pecl_version=$(get_pecl_version "$extension" "$pecl_version")
   fi
@@ -267,7 +286,7 @@ add_pecl_extension() {
   else
     [ -n "$pecl_version" ] && sudo rm -f "${ext_dir:?}/$extension-$pecl_version"
     [ -n "$pecl_version" ] && pecl_version="-$pecl_version"
-    pecl_install "$extension$pecl_version" || ( [ "${fail_fast:?}" = "false" ] && add_extension "$extension" "$(get_extension_prefix "$extension")" >/dev/null 2>&1)
+    pecl_install "$extension$pecl_version" "$prefix" || ( [ "${fail_fast:?}" = "false" ] && add_extension "$extension" "$(get_extension_prefix "$extension")" >/dev/null 2>&1)
     if ! extension_version="$(php -d display_errors=0 -d display_startup_errors=0 -r "echo phpversion('$extension'); exit(extension_loaded('$extension') ? 0 : 1);" 2>/dev/null)"; then
       add_log "${cross:?}" "$extension" "Could not install $extension on PHP ${semver:?}"
       return
@@ -291,6 +310,10 @@ add_unstable_extension() {
   local extension=$1
   local stability=$2
   local prefix=$3
+  if is_bundled_extension "$extension" "$prefix"; then
+    add_extension "$extension" "$prefix"
+    return
+  fi
   pecl_version=$(get_pecl_version "$extension" "$stability")
   if [ -z "$pecl_version" ]; then
     add_log "${cross:?}" "$extension-$stability" "No release found with minimum stability $stability"

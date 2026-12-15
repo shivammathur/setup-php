@@ -137,8 +137,14 @@ Function Add-Extension {
     if(-not $cached) {
       $extension_info = Get-PhpExtension -Path $php_dir | Where-Object { $_.Name -eq $extension -or $_.Handle -eq $extension }
     }
+    # Bundled DLLs follow PHP's version or have no version on PHP 5.
+    $bundled = $null -ne $extension_info -and (
+      $extension_info.State -eq 'Builtin' -or $extension_info.Version -eq $installed.FullVersion -or
+      ($version -like '5.*' -and !$extension_info.Version)
+    )
+    $replace = !$bundled -and ($minimum_stability_requested -or ($extension_version -ne '' -and $extension_info.Version -ne $extension_version))
     # Only suppress startup errors while probing a cached DLL or replacing an installed DLL.
-    if($cached -or (($minimum_stability_requested -or ($extension_version -ne '' -and $extension_info.Version -ne $extension_version)) -and (Test-Path "$ext_dir\php_$extension.dll"))) {
+    if($cached -or ($replace -and (Test-Path "$ext_dir\php_$extension.dll"))) {
       $startup_errors = Get-PhpIniKey -Key display_startup_errors -Path "$php_dir\php.ini"
       if($startup_errors -notmatch '^(0|off|false|no)$') {
         $restore_startup_errors = $true
@@ -170,7 +176,7 @@ Function Add-Extension {
       Remove-Item "$ext_dir\php_$extension.dll" -Force
       $extension_info = $null
     }
-    if ($null -ne $extension_info -and ($extension_info.State -eq 'Builtin' -or (-not $minimum_stability_requested -and ($extension_version -eq '' -or $extension_info.Version -eq $extension_version)))) {
+    if ($null -ne $extension_info -and !$replace) {
       switch ($extension_info.State) {
         'Builtin' {
           Add-Log $tick $extension "Enabled"
@@ -214,7 +220,7 @@ Function Add-Extension {
       }
       Add-Log $tick $extension "Installed and enabled"
     }
-    if($extension_version -ne '' -and (Test-Path "$ext_dir\php_$extension.dll")) {
+    if(!$bundled -and $extension_version -ne '' -and (Test-Path "$ext_dir\php_$extension.dll")) {
       Copy-Item "$ext_dir\php_$extension.dll" "$ext_dir\$extension-$extension_version" -Force
     }
   } catch {

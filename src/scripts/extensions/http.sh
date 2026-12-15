@@ -90,7 +90,7 @@ add_http_latest() {
 add_http_version() {
   ext=$1
   enable_http
-  if [ "x$(php -r "echo phpversion('http');")" != "x${ext##*-}" ]; then
+  if [ "$(php -r "echo phpversion('http');")" != "${ext##*-}" ]; then
     add_http_dependencies
     disable_extension_helper http >/dev/null
     add_http_helper pecl_http-"${ext##*-}" "$os"

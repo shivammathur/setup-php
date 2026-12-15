@@ -292,7 +292,7 @@ setup_php() {
   step_log "Setup PHP"
   php_config="$(command -v php-config 2>/dev/null)"
   check_pre_installed
-  existing_version=$([[ "$update" = false || "$(uname -m)" != "x86_64" ]] && get_brewed_php || echo false)
+  existing_version=$([[ "${update:?}" = false || "$(uname -m)" != "x86_64" ]] && get_brewed_php || echo false)
   status="Found"
   if [[ "$version" =~ ${old_versions:?} ]]; then
     run_script "php5-darwin" "${version/./}" >/dev/null 2>&1
@@ -349,7 +349,6 @@ export HOMEBREW_NO_ENV_HINTS=1
 export HOMEBREW_NO_INSTALL_CLEANUP=1
 export HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
 
-# shellcheck source=.
 . "${scripts:?}"/unix.sh
 . "${scripts:?}"/tools/brew.sh
 . "${scripts:?}"/tools/retry.sh

@@ -40,10 +40,10 @@ add_phpstan() {
   fi
   if [ "$use_pie" = true ]; then
     if ! pie_install phpstan_turbo "phpstan/turbo:$tool_version" >/dev/null 2>&1; then
-      add_log "$cross" phpstan "$message but could not install turbo"
+      add_log "${cross:?}" phpstan "$message but could not install turbo"
       return 1
     fi
     message="Added phpstan and turbo $tool_version"
   fi
-  add_log "$tick" phpstan "$message"
+  add_log "${tick:?}" phpstan "$message"
 }

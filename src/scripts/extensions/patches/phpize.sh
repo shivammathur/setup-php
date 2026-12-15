@@ -4,7 +4,7 @@ get_phpize() {
     echo '/opt/local/bin/phpize'
   else
     [ -n "$brew_prefix" ] && phpize_dir="$brew_prefix" || phpize_dir="/usr/local/bin"
-    echo "${phpize_dir}/bin/$(readlink ${phpize_dir}/bin/phpize)"
+    echo "${phpize_dir}/bin/$(readlink "$phpize_dir/bin/phpize")"
   fi
 }
 

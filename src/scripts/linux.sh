@@ -302,7 +302,7 @@ add_php_config() {
   if [ "$current" = "$ini" ]; then
     return;
   fi
-  if [[ "$ini" = "production" && "x$current" != "xproduction" ]]; then
+  if [ "$ini" = "production" ]; then
     echo "${ini_file[@]}" | xargs -n 1 -P 6 sudo cp "$php_lib_dir"/php.ini-production
     if [ -e "$php_lib_dir"/php.ini-production.cli ]; then
       sudo cp "$php_lib_dir"/php.ini-production.cli "$ini_dir"/php.ini
@@ -388,8 +388,8 @@ scripts="$src"/scripts
 add_sudo >/dev/null 2>&1
 set_apt_install >/dev/null 2>&1
 
+# shellcheck source=/dev/null
 . /etc/os-release
-# shellcheck source=.
 . "${scripts:?}"/unix.sh
 . "${scripts:?}"/tools/ppa.sh
 . "${scripts:?}"/tools/add_tools.sh

@@ -46,9 +46,9 @@ add_lib_log() {
 check_lib() {
   local lib=$1
   if [ "$os" = "Linux" ]; then
-    [ "x$(dpkg -s "$lib" 2>/dev/null | grep Status)" != "x" ]
+    dpkg -s "$lib" 2>/dev/null | grep -q '^Status:'
   else
-    [ "x$(find "${brew_prefix:?}"/Cellar -maxdepth 1 -name "$lib")" != "x" ]
+    [ -n "$(find "${brew_prefix:?}"/Cellar -maxdepth 1 -name "$lib")" ]
   fi
 }
 
@@ -106,6 +106,7 @@ run_group() {
   local log=$2
   echo "$command" | sudo tee ./run_group.sh >/dev/null 2>&1
   echo "$GROUP$log"
+  # shellcheck source=/dev/null
   . ./run_group.sh
   local status=$?
   rm ./run_group.sh
@@ -115,10 +116,9 @@ run_group() {
 
 patch_extension() {
   local extension=$1
-  # shellcheck source=.
   . "${scripts:?}"/extensions/patches/common.sh
   if [ -e "${scripts:?}"/extensions/patches/"$extension".sh ]; then
-    # shellcheck source=.
+    # shellcheck source=/dev/null
     . "${scripts:?}"/extensions/patches/"$extension".sh
     patch_"${extension}"
   fi

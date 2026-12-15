@@ -1,6 +1,6 @@
 # Function to log result of installing extension.
 add_extension_log() {
-  if check_extension ${1%%-*}; then
+  if check_extension "${1%%-*}"; then
     add_log "${tick:?}" "$1" "$2"
   else
     add_log "${cross:?}" "$1" "${3:-Could not install $1 on PHP ${semver:?}}"

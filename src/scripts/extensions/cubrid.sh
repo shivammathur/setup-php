@@ -48,5 +48,4 @@ add_cubrid() {
   check_extension "$ext" && add_license_log
 }
 
-# shellcheck source=.
 . "${scripts:?}"/extensions/patches/phpize.sh

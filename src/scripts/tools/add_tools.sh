@@ -258,7 +258,7 @@ add_tool() {
   if ! [ -d "$tool_path_dir" ]; then
     sudo mkdir -p "$tool_path_dir"
   fi
-  if ! [ -d "$tool_cache_path_dir" ]; then
+  if ! [ -d "${tool_cache_path_dir:?}" ]; then
     sudo mkdir -p "$tool_cache_path_dir"
   fi
   add_path "$tool_path_dir" verify

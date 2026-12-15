@@ -2,7 +2,7 @@ patch_84() {
   sed -i.bak \
     -e '0,/#include.*\(php_lcg.h\|php_mt_rand.h\|php_rand.h\|standard\/php_random\.h\).*/s//#include <ext\/random\/php_random.h>/' \
     -e '/#include.*\(php_lcg.h\|php_mt_rand.h\|php_rand.h\|standard\/php_random\.h\)/d' \
-    "$1" && rm -rf *.bak
+    "$1" && rm -f -- "$1.bak"
 }
 
 patch_85() {
@@ -11,7 +11,7 @@ patch_85() {
     -e 's#ext/standard/php_smart_string_public.h#Zend/zend_smart_string.h#g' \
     -e 's#zend_exception_get_default(TSRMLS_C)#zend_ce_exception#g' \
     -e 's#zend_exception_get_default()#zend_ce_exception#g' \
-    "$1" && rm -rf *.bak
+    "$1" && rm -f -- "$1.bak"
 }
 
 version_ge() {

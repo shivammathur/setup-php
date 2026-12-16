@@ -211,15 +211,18 @@ pie_install() {
   check_extension "$extension"
 }
 
+# Use the source installer on PHP 8.4 and above so extensions can be patched.
+pecl_uses_source() {
+  [[ $(printf "%s\n%s" "${version:?}" "8.3" | sort -V | head -n1) != "$version" ]]
+}
+
 # Function to install PECL extensions and accept default options
 pecl_install() {
   local extension=$1
   local prefix=${2:-extension}
   add_pecl >/dev/null 2>&1
   disable_extension_helper "${extension%-*}" >/dev/null 2>&1
-  # Compare version with 8.3 so it runs only on 8.4 and above
-  # Install using the source interface as it allows for patching.
-  if [[ $(printf "%s\n%s" "${version:?}" "8.3" | sort -V | head -n1) != "$version" ]]; then
+  if pecl_uses_source; then
     extension_version=${extension##*-};
     if [ "$extension_version" = "${extension%-*}" ]; then
       extension_version=$(get_pecl_version "$extension" "stable")
@@ -286,13 +289,21 @@ add_pecl_extension() {
   else
     [ -n "$pecl_version" ] && sudo rm -f "${ext_dir:?}/$extension-$pecl_version"
     [ -n "$pecl_version" ] && pecl_version="-$pecl_version"
-    pecl_install "$extension$pecl_version" "$prefix" || ( [ "${fail_fast:?}" = "false" ] && add_extension "$extension" "$(get_extension_prefix "$extension")" >/dev/null 2>&1)
+    if ! pecl_install "$extension$pecl_version" "$prefix"; then
+      [ "${fail_fast:?}" = "true" ] && add_log "${cross:?}" "$extension$pecl_version" "Could not install $extension$pecl_version on PHP ${semver:?}"
+      (add_extension "$extension" "$(get_extension_prefix "$extension")" >/dev/null 2>&1)
+    fi
     if ! extension_version="$(php -d display_errors=0 -d display_startup_errors=0 -r "echo phpversion('$extension'); exit(extension_loaded('$extension') ? 0 : 1);" 2>/dev/null)"; then
       add_log "${cross:?}" "$extension" "Could not install $extension on PHP ${semver:?}"
       return
     fi
     if [ -n "$pecl_version" ] && [ "${extension_version/-/}" != "${pecl_version#-}" ]; then
-      [ "${fail_fast:?}" = "true" ] && add_log "${cross:?}" "$extension-$extension_version" "Installed and enabled, but $extension$pecl_version was requested"
+      # phpversion() can differ from the release. Unlike a direct archive download,
+      # pecl install -f can substitute the latest release for an invalid pin.
+      if [ "$fail_fast" = "true" ] && ! pecl_uses_source &&
+        ! sudo pecl list 2>/dev/null | awk '{print $1 "-" $2}' | grep -Fixq "$extension$pecl_version"; then
+        add_log "${cross:?}" "$extension-$extension_version" "Installed and enabled, but $extension$pecl_version was requested"
+      fi
       add_log "!" "$extension-$extension_version" "Installed and enabled, but $extension$pecl_version was requested"
       echo "::warning::Installed $extension-$extension_version, but $extension$pecl_version was requested"
       return

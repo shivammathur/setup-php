@@ -396,7 +396,7 @@ export async function getUnsupportedLog(
 }
 
 /**
- * Function to get command to setup tools
+ * Function to get command to set up tools
  *
  * @param os
  * @param suffix

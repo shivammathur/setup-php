@@ -317,6 +317,7 @@ function getToolConfigs(): Record<string, ToolConfig> {
  * Install Composer first and hoist PIE when requested or required by a tool.
  *
  * @param tools_list
+ * @param configs
  */
 export async function filterList(
   tools_list: string[],
@@ -682,6 +683,7 @@ export async function addWPCLI(data: ToolData): Promise<string> {
  * @param release
  * @param php_version
  * @param os
+ * @param configs
  */
 export async function getData(
   release: string,

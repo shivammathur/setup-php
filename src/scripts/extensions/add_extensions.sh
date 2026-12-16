@@ -201,9 +201,9 @@ pie_install() {
   local pie_args=(install "$package" --no-interaction --skip-enable-extension --no-build-tools-check --no-system-dependencies-check
     "--with-php-config=${php_config:?}" --suppress-download-url-method=composer-default
     --suppress-download-url-method=pre-packaged-source --make-parallel-jobs=1)
-  # Use the runner's Composer authentication for GitHub release downloads under sudo.
+  # Use the runner's Composer authentication without writing to its cache as root.
   # Skip VCS version detection for PIE's own project and system library scans for prebuilt binaries.
-  sudo COMPOSER_HOME="${composer_home:?}" COMPOSER_ROOT_VERSION=1.0.0 PKG_CONFIG_LIBDIR=/dev/null PKG_CONFIG_PATH= \
+  sudo COMPOSER_HOME="${composer_home:?}" COMPOSER_CACHE_DIR=/dev/null COMPOSER_ROOT_VERSION=1.0.0 PKG_CONFIG_LIBDIR=/dev/null PKG_CONFIG_PATH= \
     "$(command -v php)" "$pie_path" "${pie_args[@]}" || return 1
   sudo rm -f /tmp/php"${version:?}"_extensions
   # Resolve prebuilt modules against the active PHP build when sharing an INI.

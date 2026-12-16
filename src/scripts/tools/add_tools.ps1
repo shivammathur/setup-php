@@ -422,7 +422,7 @@ Function Add-ImplicitPie {
 
 # The tool decides which releases use PIE and configures the installed PHAR.
 Function Add-ToolWithPie {
-  Param([string] $url, [string] $name, [string] $ver_param, [string] $release, [string] $checksum)
+  Param([string[]] $url, [string] $name, [string] $ver_param, [string] $release, [string] $checksum)
   if ($pie_url -and -not $pie_path -and -not $pie_download -and (& "Test-${name}Pie" $release)) {
     Start-PieDownload
   }

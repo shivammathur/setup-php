@@ -85,6 +85,10 @@
             "user/tool"
           ]
         },
+        "requires_pie": {
+          "type": "boolean",
+          "description": "Whether the tool uses PIE to install PHP extensions."
+        },
         "scope": {
           "type": "string",
           "title": "The scope schema",

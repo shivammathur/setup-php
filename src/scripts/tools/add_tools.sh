@@ -277,6 +277,8 @@ add_tool() {
     if [ -n "$checksum" ] && ! verify_checksum "$cache_path" "$checksum"; then
       sudo rm -f "$cache_path"
       status_code="checksum_mismatch"
+    elif [ "${4:-}" = --prefetched ]; then
+      sudo install -m 755 "$cache_path" "$tool_path" || status_code="000"
     else
       sudo cp -a "$cache_path" "$tool_path"
     fi

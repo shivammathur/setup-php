@@ -28,7 +28,7 @@ jobs:
 
       - name: Get composer cache directory
         id: composer-cache
-        run: echo "dir=$(composer config cache-files-dir)" >> $GITHUB_OUTPUT
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
 
       - name: Cache composer dependencies
         uses: actions/cache@v5
@@ -52,22 +52,8 @@ jobs:
         run: mkdir -p web/sites/default/files "$BROWSERTEST_OUTPUT_DIRECTORY"
 
       - name: Start Drupal web server
-        id: server
-        background: true
-        run: php -S 127.0.0.1:8080 -t web
-
-      - name: Wait for the web server
-        run: |
-          for _ in {1..15}; do
-            nc -z 127.0.0.1 8080 && exit 0
-            sleep 1
-          done
-          echo "Web server did not start" >&2
-          exit 1
+        run: php -S 127.0.0.1:8080 -t web >/tmp/php-server.log 2>&1 &
 
       - name: Test with phpunit
         # Adjust the test path to match your custom modules or themes.
         run: vendor/bin/phpunit -c web/core web/modules/custom
-
-      - name: Stop the web server
-        cancel: server

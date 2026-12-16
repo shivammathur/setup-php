@@ -837,7 +837,6 @@ export async function addTools(
           data.version,
           data.os
         );
-        if (data.checksum) script += ' ' + data.checksum;
         break;
       case 'custom-function' === data.type:
         if (!data.function) {

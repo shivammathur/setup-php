@@ -106,6 +106,10 @@ read_env() {
      ( -n "$RUNNER_ENVIRONMENT" && "$RUNNER_ENVIRONMENT" = "self-hosted" ) ||
      -n "$ACT" || -n "$CONTAINER" ]] && _runner=self-hosted || _runner=github
   runner="${runner:-${RUNNER:-$_runner}}"
+  # These GitHub runner images ship outdated PHP patch releases.
+  if [[ "$runner" = "github" && "${ID:-}" = "ubuntu" && ( "$VERSION_ID" = "24.04" || "$VERSION_ID" = "26.04" ) ]]; then
+    update=true
+  fi
   if [[ $_runner = "self-hosted" && "${use_builds_cache:-false}" = "true" ]]; then
     runner=github
     if [[ "${ID:-}" = "ubuntu" && -z "$ACT" && -z "$CONTAINER" &&

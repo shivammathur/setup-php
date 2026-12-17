@@ -56,7 +56,7 @@ check_lib() {
 add_linux_libs() {
   local lib=$1
   if ! check_lib "$lib"; then
-    install_packages "$lib" >/dev/null 2>&1 || true
+    install_packages "$lib"  || true
   fi
   add_lib_log "$lib"
 }
@@ -66,10 +66,10 @@ add_darwin_libs() {
   local lib=$1
   if ! check_lib "$lib"; then
     if [[ "$lib" = *@* ]]; then
-      safe_brew install --skip-link "$lib" >/dev/null 2>&1 || true
-      brew link --overwrite --force "$lib" >/dev/null 2>&1 || true
+      safe_brew install --skip-link "$lib"  || true
+      brew link --overwrite --force "$lib"  || true
     else
-      safe_brew install "$lib" >/dev/null 2>&1 || true
+      safe_brew install "$lib"  || true
     fi
   fi
   add_lib_log "$lib"
@@ -104,7 +104,7 @@ get_libraries() {
 run_group() {
   local command=$1
   local log=$2
-  echo "$command" | sudo tee ./run_group.sh >/dev/null 2>&1
+  echo "$command" | sudo tee ./run_group.sh 
   echo "$GROUP$log"
   # shellcheck source=/dev/null
   . ./run_group.sh
@@ -142,7 +142,7 @@ fetch_extension() {
     fi
   elif [ "$fetch" = "get" ]; then
     get -q -n /tmp/"$extension".tar.gz "$url/$org/$repo/archive/$release.tar.gz" || return 1
-    tar -tzf /tmp/"$extension".tar.gz >/dev/null 2>&1 || return 1
+    tar -tzf /tmp/"$extension".tar.gz  || return 1
     tar -xzf /tmp/"$extension".tar.gz -C /tmp || return 1
     cd /tmp/"$repo"-"$release"/"$sub_dir" || exit
   elif [ "$fetch" = "pecl" ]; then
@@ -150,7 +150,7 @@ fetch_extension() {
     pecl_name=${extension/http/pecl_http}
     capital_pecl_name=$(echo "$pecl_name" | tr '[:lower:]' '[:upper:]')
     get -q -n /tmp/"$pecl_name".tgz https://pecl.php.net/get/"$pecl_name"-"$release".tgz https://pecl.php.net/get/"$capital_pecl_name"-"$release".tgz || return 1
-    tar -tzf /tmp/"$pecl_name".tgz >/dev/null 2>&1 || return 1
+    tar -tzf /tmp/"$pecl_name".tgz  || return 1
     tar -xzf /tmp/"$pecl_name".tgz -C /tmp || return 1
     cd /tmp/"$pecl_name"-"$release" 2>/dev/null || cd /tmp/"$capital_pecl_name"-"$release" 2>/dev/null || exit
   fi
@@ -174,7 +174,7 @@ add_extension_from_source() {
   sub_dir="$(parse_args "$extension" PATH)"
   step_log "Setup $slug"
   (
-    add_devtools phpize >/dev/null 2>&1
+    add_devtools phpize 
     disable_extension_helper "$extension"
     fetch_extension "$extension" "$fetch" || exit 1
     if ! [ "$(find . -maxdepth 1 -name '*.m4' -exec grep -H 'PHP_NEW_EXTENSION' {} \; | wc -l)" != "0" ]; then
@@ -182,7 +182,7 @@ add_extension_from_source() {
     else
       [[ -n "${libraries// }" ]] && run_group "add_libs $libraries" "add libraries"
       [ "${debug:?}" = "debug" ] && suffix_opts="$suffix_opts --enable-debug"
-      patch_extension "$extension" >/dev/null 2>&1
+      patch_extension "$extension" 
       run_group "phpize" "phpize" && \
       run_group "sudo $prefix_opts ./configure $suffix_opts $opts" "configure" && \
       run_group "sudo $prefix_opts make -j$(nproc 2>/dev/null || sysctl -n hw.ncpu)" "make" && \

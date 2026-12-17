@@ -41,7 +41,7 @@ add_upsun() {
     add_log "${cross:?}" "upsun-cli" "Version '$upsun_tag' is not valid for upsun-cli"
   else
     upsun_tag="$(get_upsun_tag "$upsun_tag")"
-    if [[ -n "$upsun_tag" ]] && add_upsun_helper "$upsun_tag" >/dev/null 2>&1; then
+    if [[ -n "$upsun_tag" ]] && add_upsun_helper "$upsun_tag" ; then
       add_log "${tick:?}" "upsun-cli" "Added upsun-cli ${upsun_tag#v}"
     else
       add_log "${cross:?}" "upsun-cli" "Could not setup upsun-cli"

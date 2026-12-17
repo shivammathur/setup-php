@@ -74,7 +74,7 @@ update_auth_json() {
 
 # Function to check if public GitHub token authentication is possible.
 can_access_public_github() {
-  curl --fail -s -H "Authorization: token $1" 'https://api.github.com/' >/dev/null 2>&1
+  curl --fail -s -H "Authorization: token $1" 'https://api.github.com/' 
 }
 
 composer_gh_auth_no_op() {
@@ -136,7 +136,7 @@ set_composer_env() {
   add_env_path "$composer_env"
   if [ -n "$COMPOSER_ALLOW_PLUGINS" ]; then
     echo "$COMPOSER_ALLOW_PLUGINS" | tr ',' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | grep -v '^$' | while IFS= read -r plugin; do
-      composer global config --no-plugins "allow-plugins.$plugin" true >/dev/null 2>&1
+      composer global config --no-plugins "allow-plugins.$plugin" true 
     done
   fi
 }
@@ -206,7 +206,7 @@ add_tools_helper() {
     sudo ln -s "$tool_path" "$tool_path_dir"/"${tool%-*}" 2>/dev/null || true
   fi
   for extension in "${extensions[@]}"; do
-    add_extension "$extension" extension >/dev/null 2>&1
+    add_extension "$extension" extension 
   done
 }
 
@@ -357,7 +357,7 @@ supports_pie_binaries() {
 # Reuse a compatible PIE or overlap its download with the tool PHAR.
 prefetch_pie() {
   if [ -x "$tool_path_dir/pie" ]; then
-    add_tools_helper pie >/dev/null 2>&1
+    add_tools_helper pie 
     if supports_pie_binaries "$(get_tool_version "$tool_path_dir/pie" -V)"; then
       pie_path="$tool_path_dir/pie"
       return
@@ -388,7 +388,7 @@ add_tool_with_pie() {
   add_tool "$1" "$name" "$3" --no-log "${5:-}" || return 1
   if "needs_${name}_pie" "$tool_version"; then
     if [ -n "$pie_url" ] && [ -z "$pie_path" ]; then
-      add_implicit_pie >/dev/null 2>&1
+      add_implicit_pie 
     fi
     if [ -z "$pie_version" ] || supports_pie_binaries "$pie_version"; then
       use_pie=true
@@ -407,22 +407,22 @@ add_composer_tool_helper() {
   enable_extensions curl mbstring openssl
   tool_version=${release##*:}; [ "$tool_version" = "$tool" ] && tool_version="*"
   if [ "$scope" = "global" ]; then
-    sudo rm -f "$composer_lock" >/dev/null 2>&1 || true
+    sudo rm -f "$composer_lock"  || true
     if composer global show "$prefix$tool" "$tool_version" -a 2>&1 | grep -qE '^type *: *composer-plugin' && [ -n "$composer_args" ]; then
-      composer global config --no-plugins allow-plugins."$prefix$tool" true >/dev/null 2>&1
+      composer global config --no-plugins allow-plugins."$prefix$tool" true 
     fi
-    composer global require "$prefix$release" "$composer_args" >/dev/null 2>&1
-    composer global show "$prefix$tool" 2>&1 | grep -E ^versions | sudo tee /tmp/composer.log >/dev/null 2>&1
+    composer global require "$prefix$release" "$composer_args" 
+    composer global show "$prefix$tool" 2>&1 | grep -E ^versions | sudo tee /tmp/composer.log 
   else
     scoped_dir="$composer_bin/_tools/$tool-$(echo -n "$release" | shasum -a 256 | cut -d ' ' -f 1)"
     if ! [ -d "$scoped_dir" ]; then
       mkdir -p "$scoped_dir"
       echo '{}' | tee "$scoped_dir/composer.json" >/dev/null
       if composer show "$prefix$tool" "$tool_version" -d "$scoped_dir" -a 2>&1 | grep -qE '^type *: *composer-plugin' && [ -n "$composer_args" ]; then
-        composer config -d "$scoped_dir" --no-plugins allow-plugins."$prefix$tool" true >/dev/null 2>&1
+        composer config -d "$scoped_dir" --no-plugins allow-plugins."$prefix$tool" true 
       fi
-      composer require "$prefix$release" -d "$scoped_dir" "$composer_args" >/dev/null 2>&1
-      composer show "$prefix$tool" -d "$scoped_dir" 2>&1 | grep -E ^versions | sudo tee /tmp/composer.log >/dev/null 2>&1
+      composer require "$prefix$release" -d "$scoped_dir" "$composer_args" 
+      composer show "$prefix$tool" -d "$scoped_dir" 2>&1 | grep -E ^versions | sudo tee /tmp/composer.log 
     fi
     add_path "$scoped_dir"/vendor/bin
   fi

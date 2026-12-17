@@ -20,12 +20,12 @@ Function Add-Phpstan {
   Param([string] $tool_version, [bool] $use_pie)
 
   if (Test-Path "$ext_dir\php_phpstan_turbo.dll") {
-    Disable-Extension phpstan_turbo >$null 2>&1
+    Disable-Extension phpstan_turbo 
   }
   $message = "Added phpstan $tool_version"
   if ($use_pie) {
     try {
-      Add-PieExtension phpstan_turbo "phpstan/turbo:$tool_version" >$null 2>&1
+      Add-PieExtension phpstan_turbo "phpstan/turbo:$tool_version" 
       $message = "Added phpstan and turbo $tool_version"
     } catch {
       Add-Log $cross phpstan "$message but could not install turbo"

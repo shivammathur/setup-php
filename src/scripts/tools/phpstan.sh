@@ -36,10 +36,10 @@ add_phpstan() {
   local tool_version=$1 use_pie=$2
   local message="Added phpstan $tool_version"
   if shared_extension phpstan_turbo && check_extension phpstan_turbo; then
-    disable_extension phpstan_turbo >/dev/null 2>&1
+    disable_extension phpstan_turbo 
   fi
   if [ "$use_pie" = true ]; then
-    if ! pie_install phpstan_turbo "phpstan/turbo:$tool_version" >/dev/null 2>&1; then
+    if ! pie_install phpstan_turbo "phpstan/turbo:$tool_version" ; then
       add_log "${cross:?}" phpstan "$message but could not install turbo"
       return 1
     fi

@@ -860,8 +860,9 @@ describe('Tools tests', () => {
 
   it.each`
     tools_csv                                     | os          | script
-    ${'phpunit:9.5.0@sha256:' + 'a'.repeat(64)}   | ${'linux'}  | ${'add_tool https://phar.phpunit.de/phpunit-9.5.0.phar,https://phar.phpunit.de/phpunit-9.phar phpunit "--version" sha256:' + 'a'.repeat(64)}
-    ${'phpunit:9.5.0@sha256:' + 'a'.repeat(64)}   | ${'win32'}  | ${'Add-Tool https://phar.phpunit.de/phpunit-9.5.0.phar,https://phar.phpunit.de/phpunit-9.phar phpunit "--version" sha256:' + 'a'.repeat(64)}
+    ${'phpunit:11.5.10'}                          | ${'linux'}  | ${'add_tool https://phar.phpunit.de/phpunit-11.5.10.phar phpunit "--version"'}
+    ${'phpunit:9.5.0@sha256:' + 'a'.repeat(64)}   | ${'linux'}  | ${'add_tool https://phar.phpunit.de/phpunit-9.5.0.phar phpunit "--version" sha256:' + 'a'.repeat(64)}
+    ${'phpunit:9.5.0@sha256:' + 'a'.repeat(64)}   | ${'win32'}  | ${'Add-Tool https://phar.phpunit.de/phpunit-9.5.0.phar phpunit "--version" sha256:' + 'a'.repeat(64)}
     ${'composer:2.9.8@sha256:' + 'b'.repeat(64)}  | ${'linux'}  | ${'composer 2.9.8 sha256:' + 'b'.repeat(64)}
     ${'phpstan:2.1.31@sha256:' + 'a'.repeat(64)}  | ${'linux'}  | ${'add_tool_with_pie https://github.com/phpstan/phpstan/releases/download/2.1.31/phpstan.phar phpstan "-V" 2.1.31 sha256:' + 'a'.repeat(64)}
     ${'phpstan:2.1.31@sha512:' + 'b'.repeat(128)} | ${'win32'}  | ${'Add-ToolWithPie https://github.com/phpstan/phpstan/releases/download/2.1.31/phpstan.phar phpstan "-V" 2.1.31 sha512:' + 'b'.repeat(128)}
@@ -997,6 +998,8 @@ describe('Tools tests', () => {
 
   it.each`
     tools_csv    | php_version | resolved
+    ${'phpunit'} | ${'pre'}    | ${'/phpunit.phar'}
+    ${'phpunit'} | ${'pre'}    | ${'/composer-$version-stable.phar'}
     ${'phpunit'} | ${'8.2'}    | ${'/phpunit-8.2.0.phar'}
     ${'phpunit'} | ${'8.1'}    | ${'/phpunit-8.1.0.phar'}
     ${'phpunit'} | ${'8.0'}    | ${'/phpunit-8.0.0.phar'}

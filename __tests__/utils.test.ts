@@ -76,19 +76,30 @@ describe('Utils tests', () => {
       'Invalid PHP version:'
     );
 
-    for (const latest of ['8.1.0', 'pre', 8.4, ['8.4']]) {
-      fetchSpy.mockResolvedValue({data: JSON.stringify({latest})});
-      await expect(utils.parseVersion('latest')).rejects.toThrow(
-        'Invalid PHP version in manifest:'
-      );
+    for (const data of [
+      '<html>',
+      '{}',
+      'null',
+      '{"latest":8.4}',
+      '{"latest":"pre"}'
+    ]) {
+      fetchSpy
+        .mockResolvedValueOnce({data})
+        .mockResolvedValueOnce({data: '{"latest":"8.5"}'});
+      expect(await utils.parseVersion('latest')).toBe('8.5');
     }
 
-    fetchSpy.mockReset();
-    fetchSpy.mockResolvedValueOnce({}).mockResolvedValueOnce({});
-    await expect(utils.parseVersion('latest')).rejects.toThrow(
-      'Could not fetch the PHP version manifest.'
-    );
-    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    fetchSpy.mockReset().mockResolvedValue({error: 'timeout'});
+    const warning = jest.spyOn(process.stdout, 'write').mockReturnValue(true);
+    try {
+      expect(await utils.parseVersion('latest')).toBe('8.6');
+      expect(warning).toHaveBeenCalledWith(
+        expect.stringContaining('::warning::Using bundled PHP version manifest')
+      );
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      warning.mockRestore();
+    }
   });
 
   it('checking parseIniFile', async () => {
@@ -130,6 +141,9 @@ describe('Utils tests', () => {
       await utils.extensionArray('a, :b, php_c, none, php-d, Zend e, :Zend f')
     ).toEqual(['none', 'a', ':b', 'c', 'd', 'e', ':f']);
 
+    expect(
+      await utils.extensionArray(' gd,  None  , mbstring, none,  ')
+    ).toEqual(['none', 'gd', 'mbstring']);
     expect(await utils.extensionArray('')).toEqual([]);
     expect(await utils.extensionArray(' ')).toEqual([]);
 
@@ -287,7 +301,10 @@ describe('Utils tests', () => {
   });
 
   it('checking customPackage', async () => {
-    const script_path: string = path.join('ext', 'pkg.sh');
+    const script_path = utils.safeArg(
+      path.join(dirname, '../src/scripts/ext/pkg.sh'),
+      'linux'
+    );
     expect(await utils.customPackage('pkg', 'ext', '1.2.3', 'linux')).toContain(
       script_path + '\nadd_pkg 1.2.3'
     );

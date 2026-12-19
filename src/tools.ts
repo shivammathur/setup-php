@@ -499,7 +499,8 @@ export async function addComposer(data: ToolData): Promise<string> {
   const getcomposer = data.domain;
   const cds = 'https://dl.cloudsmith.io';
   const spc = 'https://artifacts.setup-php.com';
-  const filename = `composer-${data.php_version}-${channel}.phar`;
+  const php = data.php_version === 'pre' ? '$version' : data.php_version;
+  const filename = `composer-${php}-${channel}.phar`;
   const releases_url = `${github}/shivammathur/composer-cache/releases/latest/download/${filename}`;
   const cds_url = `${cds}/public/shivammathur/composer-cache/raw/files/${filename}`;
   const spc_url = `${spc}/composer/${filename}`;
@@ -649,13 +650,13 @@ export async function addPhive(data: ToolData): Promise<string> {
  * @param data
  */
 export async function addPHPUnitTools(data: ToolData): Promise<string> {
-  /* istanbul ignore next */
-  if (data.version === 'latest') {
+  const latest = data.version === 'latest';
+  if (latest && data.php_version !== 'pre') {
     data.version =
       (await packagist.search(data.packagist, data.php_version)) ?? 'latest';
   }
   data.url = await getPharUrl(data);
-  if (data.url.match(/-\d+/)) {
+  if (latest && data.url.match(/-\d+/)) {
     data.url += ',' + data.url.replace(/-(\d+)\.\d+\.\d+/, '-$1');
   }
   return await addArchive(data);

@@ -128,9 +128,16 @@ Function Set-ComposerAuth() {
 # Function to set composer environment variables.
 Function Set-ComposerEnv() {
   if ($env:COMPOSER_PROCESS_TIMEOUT) {
-    (Get-Content $src\configs\composer.env -Raw) -replace '(?m)^COMPOSER_PROCESS_TIMEOUT=.*$', "COMPOSER_PROCESS_TIMEOUT=$env:COMPOSER_PROCESS_TIMEOUT" | Set-Content $src\configs\composer.env
+    $composer_env = New-TemporaryFile
+    try {
+      (Get-Content $src\configs\composer.env) -replace '^COMPOSER_PROCESS_TIMEOUT=.*$', "COMPOSER_PROCESS_TIMEOUT=$env:COMPOSER_PROCESS_TIMEOUT" | Set-Content $composer_env
+      Add-EnvPATH $composer_env
+    } finally {
+      Remove-Item $composer_env
+    }
+  } else {
+    Add-EnvPATH $src\configs\composer.env
   }
-  Add-EnvPATH $src\configs\composer.env
   if($env:COMPOSER_ALLOW_PLUGINS) {
     $env:COMPOSER_ALLOW_PLUGINS -split '\s*,\s*' | Where-Object { $_ } | ForEach-Object {
       & composer global config --no-plugins "allow-plugins.$_" true > $null 2>&1
@@ -297,7 +304,8 @@ Function Add-Tool() {
   $is_exe = ((($urls[0] | Split-Path -Extension).ToLowerInvariant()) -eq '.exe')
   if ($is_exe) { $tool_path = "$tool_path.exe" }
   $tool_ext = if ($is_exe) { '.exe' } else { '' }
-  $url_stream = [System.IO.MemoryStream]::New([System.Text.Encoding]::UTF8.GetBytes($urls[0]))
+  # Include all fallback URLs and skip older entries keyed only by the first URL.
+  $url_stream = [System.IO.MemoryStream]::New([System.Text.Encoding]::UTF8.GetBytes('v2:' + ($urls -join ',')))
   $cache_key = (Get-FileHash -InputStream $url_stream -Algorithm SHA256).Hash.Substring(0, 16)
   $cache_path = "$env:TEMP\$tool-$cache_key$tool_ext"
   $use_cache = -not (Test-MutableToolUrl $urls[0])

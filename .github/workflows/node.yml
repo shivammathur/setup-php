@@ -44,7 +44,7 @@ jobs:
           node-version: 24.x
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
       - name: Prettier Format Check
         background: true

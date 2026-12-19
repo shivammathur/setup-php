@@ -46,7 +46,7 @@ jobs:
 
       - name: Install dependencies and add lib
         run: |
-          npm install
+          npm ci
           npm run build
           sed -i -e '/lib\//d' .gitignore
 

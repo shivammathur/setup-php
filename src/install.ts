@@ -18,9 +18,10 @@ const dirname = path.dirname(fileURLToPath(import.meta.url));
  */
 export async function getScript(os: string): Promise<string> {
   const url = 'https://setup-php.com/sponsor';
-  const filename = os + (await utils.scriptExtension(os));
-  const script_path = path.join(dirname, '../src/scripts', filename);
-  const run_path = script_path.replace(os, 'run');
+  const extension = await utils.scriptExtension(os);
+  const scripts = path.join(dirname, '../src/scripts');
+  const script_path = path.join(scripts, os + extension);
+  const run_path = path.join(scripts, 'run' + extension);
   const extension_csv: string = utils.sanitizeShellInput(
     await utils.getInput('extensions', false),
     true
@@ -34,7 +35,7 @@ export async function getScript(os: string): Promise<string> {
   const ini_file: string = await utils.parseIniFile(
     await utils.getInput('ini-file', false)
   );
-  let script = await utils.joins('.', script_path, `'${version}'`, ini_file);
+  let script = `. ${utils.safeArg(script_path, os)} '${version}' ${ini_file}`;
   if (extension_csv) {
     script += await extensions.addExtension(extension_csv, version, os);
   }
@@ -69,7 +70,7 @@ export async function run(): Promise<void> {
   const os: string = process.platform;
   const tool = await utils.scriptTool(os);
   const run_path = await getScript(os);
-  await exec(tool + run_path);
+  await exec(tool, [run_path]);
 }
 
 // call the run function

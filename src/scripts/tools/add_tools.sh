@@ -128,12 +128,12 @@ set_composer_auth_helper() {
 
 # Function to set composer environment variables.
 set_composer_env() {
-  composer_env="${src:?}"/configs/composer.env
+  local composer_env="${src:?}"/configs/composer.env
   if [ -n "$COMPOSER_PROCESS_TIMEOUT" ]; then
-    sed_arg="s/COMPOSER_PROCESS_TIMEOUT.*/COMPOSER_PROCESS_TIMEOUT=$COMPOSER_PROCESS_TIMEOUT/"
-    sed -i "$sed_arg" "$composer_env" 2>/dev/null || sed -i '' "$sed_arg" "$composer_env"
+    add_env_path <(sed "s/^COMPOSER_PROCESS_TIMEOUT=.*/COMPOSER_PROCESS_TIMEOUT=$COMPOSER_PROCESS_TIMEOUT/" "$composer_env")
+  else
+    add_env_path "$composer_env"
   fi
-  add_env_path "$composer_env"
   if [ -n "$COMPOSER_ALLOW_PLUGINS" ]; then
     echo "$COMPOSER_ALLOW_PLUGINS" | tr ',' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | grep -v '^$' | while IFS= read -r plugin; do
       composer global config --no-plugins "allow-plugins.$plugin" true >/dev/null 2>&1
@@ -264,7 +264,8 @@ add_tool() {
   add_path "$tool_path_dir" verify
   add_path "$tool_cache_path_dir"
   IFS="," read -r -a url <<<"$url"
-  cache_key=$(get_sha256 "${url[0]}" | head -c 16)
+  # Include all fallback URLs and skip older entries keyed only by the first URL.
+  cache_key=$(get_sha256 "v2:$1" | head -c 16)
   cache_path="$tool_cache_path_dir/${tool}-${cache_key}"
   use_cache=true
   is_mutable_tool_url "${url[0]}" && use_cache=false

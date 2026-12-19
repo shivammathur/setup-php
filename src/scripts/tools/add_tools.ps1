@@ -7,6 +7,7 @@ $skip_composer_github_auth = $false
 $pie_path = $null
 $pie_url = $null
 $pie_version = $null
+$prefetched_tools = [Collections.Generic.Dictionary[string,byte[]]]::new([StringComparer]::Ordinal)
 $tool_user_agent = "setup-php ($env:RUNNER_OS; $env:RUNNER_ARCH; +https://setup-php.com)"
 
 # Function to configure composer.
@@ -270,6 +271,34 @@ Function Get-LastRelease($url) {
   } while ($releases.Contains('class="next_page"'))
 }
 
+# Only prefetch mutable Composer channels. Add-Tool checks the final URL
+# before consuming the bytes and handles pins, checksums and fallbacks.
+Function Get-ComposerPrefetchUrl {
+  $tools = if ($env:INPUT_TOOLS) { $env:INPUT_TOOLS } else { $env:tools }
+  if ($version -eq 'pre' -or $env:NO_TOOLS_CACHE -eq 'true' -or "$tools".Trim() -eq 'none') { return }
+  $channel = 'stable'
+  foreach ($tool in ($tools -split ',')) {
+    $tool = $tool.Trim()
+    if ($tool -match '^composer:v?([12]|preview|snapshot)$') {
+      $channel = $Matches[1]
+    } elseif ($tool -match '^composer[:@]') {
+      return
+    }
+  }
+  return "$github/shivammathur/composer-cache/releases/latest/download/composer-$version-$channel.phar"
+}
+
+# Store successful downloads by exact URL. A failed prefetch falls through
+# to the normal download and release fallback in Add-Tool.
+Function Receive-ToolDownload($url, $download) {
+  try {
+    $bytes = $download.GetAwaiter().GetResult()
+    if ($bytes.Length) { $prefetched_tools[$url] = $bytes }
+  } catch {
+    Write-Verbose 'Tool prefetch failed, retrying during installation'
+  }
+}
+
 # Function to add tools.
 Function Add-Tool() {
   Param (
@@ -285,7 +314,6 @@ Function Add-Tool() {
     $skip_composer_github_auth,
     [Parameter(Position = 4, Mandatory = $false)]
     $checksum,
-    [byte[]] $prefetched,
     [ref] $InstalledVersion
   )
   $checksum_regex = '^sha(256|512):[0-9a-fA-F]+$'
@@ -310,9 +338,7 @@ Function Add-Tool() {
   $cache_path = "$env:TEMP\$tool-$cache_key$tool_ext"
   $use_cache = -not (Test-MutableToolUrl $urls[0])
   $status_code = 200
-  if ($prefetched -and -not $checksum) {
-    [IO.File]::WriteAllBytes($tool_path, $prefetched)
-  } elseif ($use_cache -and (Test-Path $cache_path -PathType Leaf)) {
+  if ($use_cache -and (Test-Path $cache_path -PathType Leaf)) {
     if($checksum -and -not(Test-ToolChecksum $cache_path $checksum)) {
       Remove-Item $cache_path -Force -ErrorAction SilentlyContinue
       $status_code = 'checksum_mismatch'
@@ -324,7 +350,13 @@ Function Add-Tool() {
     if (Test-Path $tool_path) { Copy-Item $tool_path -Destination $backup_path -Force }
     foreach ($url in $urls){
       try {
-        $status_code = (Invoke-WebRequest -Passthru -Uri $url -UserAgent $tool_user_agent -OutFile $tool_path).StatusCode
+        if ($prefetched_tools.ContainsKey($url)) {
+          [IO.File]::WriteAllBytes($tool_path, $prefetched_tools[$url])
+          [void]$prefetched_tools.Remove($url)
+          $status_code = 200
+        } else {
+          $status_code = (Invoke-WebRequest -Passthru -Uri $url -UserAgent $tool_user_agent -OutFile $tool_path).StatusCode
+        }
       } catch {
         $status_code = 0
         if($url -match '^https://github\.com/[^/]+/[^/]+/releases/latest/download/[^/?#]+$') {
@@ -415,17 +447,14 @@ Function Start-PieDownload {
 
 # Install implicit PIE only after the requesting PHAR has been verified.
 Function Add-ImplicitPie {
-  $prefetched = $null
   if ($pie_client) {
     try {
-      $prefetched = $pie_download.GetAwaiter().GetResult()
-    } catch {
-      # Retry with the regular download and release fallback.
+      Receive-ToolDownload $pie_url $pie_download
     } finally {
       $pie_client.Dispose()
     }
   }
-  Add-Tool $pie_url pie '-V' -Prefetched $prefetched
+  Add-Tool $pie_url pie '-V'
 }
 
 # The tool decides which releases use PIE and configures the installed PHAR.

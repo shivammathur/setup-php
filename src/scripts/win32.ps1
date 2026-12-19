@@ -189,7 +189,11 @@ Function Get-PhpReleaseAsset {
   )
 
   if($null -eq $script:php_manifest) {
-    $script:php_manifest = Invoke-RestMethod "$php_builder/releases/download/php$version/manifest.json"
+    if ($downloads.Manifest) {
+      $script:php_manifest = $downloads.Manifest.GetAwaiter().GetResult() | ConvertFrom-Json
+    } else {
+      $script:php_manifest = Invoke-RestMethod "$php_builder/releases/download/php$version/manifest.json"
+    }
   }
   $thread_safety = if($ts) { 'ts' } else { 'nts' }
   $asset = $script:php_manifest.$Stability.$Type.$thread_safety.$arch
@@ -239,8 +243,17 @@ Function Install-PSPackage() {
   try {
     if(-not (Test-Path $module_path -PathType Leaf)) {
       $zip_file = "$bin_dir\$package.zip"
-      Get-File -Url $url -OutFile $zip_file
-      Expand-Archive -Path $zip_file -DestinationPath $bin_dir -Force -ErrorAction Stop
+      if ($downloads.Manager -and $package -eq 'PhpManager') {
+        try {
+          [IO.File]::WriteAllBytes($zip_file, $downloads.Manager.GetAwaiter().GetResult())
+        } catch {
+          Get-File -Url $url -OutFile $zip_file
+        }
+        [IO.Compression.ZipFile]::ExtractToDirectory($zip_file, $bin_dir, $true)
+      } else {
+        Get-File -Url $url -OutFile $zip_file
+        Expand-Archive -Path $zip_file -DestinationPath $bin_dir -Force -ErrorAction Stop
+      }
     }
     Import-Module $module_path -ErrorAction Stop
     $imported = $null -ne (Get-Command $cmdlet -ErrorAction SilentlyContinue)
@@ -286,14 +299,34 @@ Function Add-PhpConfig {
   $ini_files = @("$ini_config_dir\php.ini")
   $version -match $jit_versions -and ($ini_files += ("$ini_config_dir\jit.ini")) > $null 2>&1
   $version -match $xdebug3_versions -and ($ini_files += ("$ini_config_dir\xdebug.ini")) > $null 2>&1
-  Add-Content -Path $ini_config_dir\php.ini -Value extension_dir=$ext_dir
-  Get-Content -Path $ini_files | Add-Content -Path $php_dir\php.ini
+  $settings = @(Get-Content -Path $ini_files)
+  $settings += "extension_dir=$ext_dir"
+  if ($ca_path) {
+    $settings += "curl.cainfo=$ca_path", "openssl.cafile=$ca_path"
+  }
+  Add-Content -Path $php_dir\php.ini -Value $settings
 }
 
 # Function to install PHP directly from the GitHub releases cache.
 Function Install-PhpFromCache {
+  param([switch] $Update)
   $asset = Get-PhpReleaseAsset -Type php
   $url = "$php_builder/releases/download/php$version/$asset"
+  if ($fast_php) {
+    if (!$downloads.Archive) { Start-PhpArchive }
+    $archive = "$php_dir\$asset"
+    try {
+      [IO.File]::WriteAllBytes($archive, $downloads.Archive.GetAwaiter().GetResult())
+    } catch {
+      Get-File -Url $url -FallbackUrl $php_windows/releases/archives/$asset -OutFile $archive
+    }
+    Install-HostedPhp $archive $php_manifest.stable.version
+    if (!$Update) {
+      Set-PhpDownloadCache -Path $php_dir CurrentUser
+      Copy-Item -Path $php_dir\php.ini-production -Destination $php_dir\php.ini -Force -ErrorAction Stop
+    }
+    return
+  }
   Get-File -Url $url -FallbackUrl $php_windows/releases/archives/$asset -OutFile $php_dir\$asset
   Set-PhpDownloadCache -Path $php_dir CurrentUser
   $php_manager = Get-Module PhpManager
@@ -406,9 +439,27 @@ $src = Join-Path -Path $PSScriptRoot -ChildPath \..
 . $src\scripts\tools\add_tools.ps1
 . $src\scripts\extensions\add_extensions.ps1
 
+$downloads = $null
+$ca_path = $null
+$php_manager_url = "$github/mlocati/powershell-phpmanager/releases/latest/download/PhpManager.zip"
+$fast_php = ($env:ImageOS -or $env:ImageVersion) -and $env:RUNNER_ENVIRONMENT -ne 'self-hosted' -and
+  $env:RUNNER_ARCH -eq 'X64' -and !$ts -and $env:DEBUG -ne 'true' -and $version -match '^(8\.[0-6]|pre)$'
+if ($fast_php) {
+  . $src\scripts\win32-fast.ps1
+  $downloads = Start-PhpDownloads -ToolUrls (Get-ComposerPrefetchUrl)
+}
+
 Add-Printf >$null 2>&1
 Step-Log "Setup PhpManager"
-Install-PSPackage PhpManager PhpManager\PhpManager "$github/mlocati/powershell-phpmanager/releases/latest/download/PhpManager.zip" Get-Php >$null 2>&1
+if ($downloads.Manifest) {
+  try {
+    Start-PhpArchive
+  } catch {
+    Write-Verbose "Could not prefetch the PHP archive: $_"
+    $downloads.Manifest = $null
+  }
+}
+Install-PSPackage PhpManager PhpManager\PhpManager $php_manager_url Get-Php >$null 2>&1
 Add-Log $tick "PhpManager" "Installed"
 
 Step-Log "Setup PHP"
@@ -429,6 +480,7 @@ $extra_version = ""
 if($version -eq 'pre') {
   if($null -ne $installed) {
     $version = $installed.MajorMinorVersion
+    $fast_php = $fast_php -and $version -match '^8\.[0-6]$'
   } else {
     Add-Log $cross "PHP" "No pre-installed PHP version found"
     Write-Error "No pre-installed PHP version found" -ErrorAction Stop
@@ -445,20 +497,39 @@ if ($null -eq $installed -or -not("$($installed.Version).".StartsWith(($version 
       try {
         Install-PhpFromCache > $null 2>&1
       } catch {
+        Write-Verbose "Falling back to Install-Php: $_"
+        $fast_php = $false
         Install-Php -Version $version -Architecture $arch -ThreadSafe $ts -InstallVC -Path $php_dir -TimeZone UTC -InitialPhpIni production -Force > $null 2>&1
       }
     }
-    Add-PhpConfig
-  } catch { }
+  } catch {
+    throw "Could not install PHP $version. $_"
+  }
 } else {
   if($env:update -ne 'false' -or $env:DEBUG -eq 'true' -or $ts) {
-    Update-Php $php_dir >$null 2>&1
+    if ($fast_php) {
+      try {
+        Update-HostedPhp
+      } catch {
+        Write-Verbose "Falling back to Update-Php: $_"
+        $fast_php = $false
+      }
+    }
+    if (!$fast_php) { Update-Php $php_dir >$null 2>&1 }
     $status = "Updated to"
   } else {
     $status = "Found"
   }
-  Add-PhpConfig
 }
+
+if ($fast_php) {
+  try {
+    $ca_path = Save-PhpCAInfo
+  } catch {
+    Write-Verbose "Falling back to PhpManager for CA certificates: $_"
+  }
+}
+Add-PhpConfig
 
 if($env:DEBUG -eq 'true') {
   Add-DebugSymbols
@@ -477,9 +548,24 @@ if($version -lt "5.5") {
 if($version -ge "8.5" -and (Test-Path $ext_dir\php_opcache.dll)) {
   Remove-Item $ext_dir\php_opcache.dll -Force
 }
-Enable-PhpExtension -Extension ($enable_extensions | Where-Object { Test-Path $ext_dir\php_$_.dll }) -Path $php_dir
-Add-PhpCAInfo
+if ($fast_php) {
+  $bundled_extensions = Get-BundledExtensions
+}
+if (!$fast_php -or !(Enable-BundledExtensions $enable_extensions)) {
+  Enable-PhpExtension -Extension ($enable_extensions | Where-Object { Test-Path $ext_dir\php_$_.dll }) -Path $php_dir
+}
+if (!$ca_path) { Add-PhpCAInfo }
 Add-OpenSSLConf
+if ($downloads) {
+  try {
+    foreach ($request in $downloads.Tools.GetEnumerator()) {
+      Receive-ToolDownload $request.Key $request.Value
+    }
+  } finally {
+    $downloads.Client.Dispose()
+    $downloads = $null
+  }
+}
 Copy-Item -Path $src\configs\pm\*.json -Destination $env:RUNNER_TOOL_CACHE
 Set-Output php-version $($installed.FullVersion)
 Add-Log $tick "PHP" "$status PHP $($installed.FullVersion)$extra_version"

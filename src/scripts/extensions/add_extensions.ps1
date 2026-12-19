@@ -107,6 +107,59 @@ Function Add-PieExtension {
   Add-Log $tick $extension 'Installed and enabled'
 }
 
+# Use the Windows build's own directives, including zend_extension. A DLL
+# restored from an extension cache is not by itself evidence of bundling.
+Function Get-BundledExtensions {
+  $directives = @{}
+  foreach ($line in (Get-Content "$php_dir\php.ini-production" -ErrorAction SilentlyContinue)) {
+    if ($line -match '^;?((?:zend_)?extension)\s*=\s*(\w+)\s*(?:;.*)?$') {
+      $directives[$Matches[2]] = "$($Matches[1])=$($Matches[2])"
+    }
+  }
+  return $directives
+}
+
+# The generated script calls Add-Extension one at a time. Reuse the last
+# verified module list until a tool or extension handler changes php.ini.
+Function Get-LoadedExtensions {
+  $ini = [IO.File]::ReadAllText((Join-Path $php_dir 'php.ini'))
+  if ($null -eq $script:loaded_extensions -or $script:loaded_ini -cne $ini) {
+    $modules = & "$php_dir\php.exe" -m 2>$null
+    if ($LASTEXITCODE -ne 0) { return }
+    $script:loaded_extensions = $modules -replace '^Zend\s+', ''
+    $script:loaded_ini = $ini
+  }
+  return $script:loaded_extensions
+}
+
+# Roll back failed loads before passing control back to PhpManager.
+Function Enable-BundledExtensions([string[]] $Extensions) {
+  $modules = Get-LoadedExtensions
+  if (!$modules) { return $false }
+  $directives = @()
+  foreach ($name in ($Extensions | Select-Object -Unique)) {
+    if ($name -in $modules) { continue }
+    if (!$bundled_extensions[$name] -or !(Test-Path -LiteralPath "$ext_dir\php_$name.dll") -or
+        (Test-Path -LiteralPath "$env:TEMP\extdisabled\$name")) {
+      return $false
+    }
+    $directives += $bundled_extensions[$name]
+  }
+  if (!$directives) { return $true }
+
+  $path = Join-Path $php_dir 'php.ini'
+  $original = [IO.File]::ReadAllBytes($path)
+  $enabled = $false
+  try {
+    Add-Content -LiteralPath $path -Value $directives -ErrorAction Stop
+    $modules = Get-LoadedExtensions
+    $enabled = !($Extensions | Where-Object { $_ -notin $modules })
+    return $enabled
+  } finally {
+    if (!$enabled) { [IO.File]::WriteAllBytes($path, $original) }
+  }
+}
+
 # Function to add PHP extensions.
 Function Add-Extension {
   Param (
@@ -130,6 +183,10 @@ Function Add-Extension {
   $extension_backup = ''
   $restore_startup_errors = $false
   try {
+    if ($fast_php -and !$minimum_stability_requested -and !$extension_version -and (Enable-BundledExtensions $extension)) {
+      Add-Log $tick $extension "Enabled"
+      return
+    }
     $deps_dir = "$ext_dir\$extension-vc$($installed.VCVersion)-$arch"
     New-Item $deps_dir -Type Directory -Force > $null 2>&1
     $cached = $extension_version -ne '' -and (Test-Path "$ext_dir\$extension-$extension_version")

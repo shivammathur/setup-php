@@ -7,6 +7,7 @@ $skip_composer_github_auth = $false
 $pie_path = $null
 $pie_url = $null
 $pie_version = $null
+$prefetched_tools = [Collections.Generic.Dictionary[string,byte[]]]::new([StringComparer]::Ordinal)
 $tool_user_agent = "setup-php ($env:RUNNER_OS; $env:RUNNER_ARCH; +https://setup-php.com)"
 
 # Function to configure composer.
@@ -204,7 +205,10 @@ Function Add-ToolsHelper() {
     [ValidateNotNull()]
     $tool
   )
-  $extensions = @();
+  $extensions = @()
+  if ($context.Config.toolExtensions.$tool) {
+    Enable-LocalExtension -Extension $context.Config.toolExtensions.$tool
+  }
   if($tool -eq "box") {
     $extensions += @('iconv', 'mbstring', 'phar', 'sodium')
   } elseif($tool -eq "codeception") {
@@ -230,8 +234,6 @@ Function Add-ToolsHelper() {
     $extensions+=('ctype', 'hash', 'json', 'fileinfo', 'iconv', 'mbstring', 'simplexml', 'xml')
     Add-Extension fileinfo >$null 2>&1
     Copy-Item $bin_dir\phpDocumentor.bat -Destination $bin_dir\phpdoc.bat
-  } elseif($tool -eq "pie") {
-    Enable-PhpExtension -Extension openssl -Path $php_dir
   } elseif($tool -eq "phpunit") {
     $extensions += @('dom', 'json', 'libxml', 'mbstring', 'xml', 'xmlwriter')
   } elseif($tool -eq "phpunit-bridge") {
@@ -270,6 +272,17 @@ Function Get-LastRelease($url) {
   } while ($releases.Contains('class="next_page"'))
 }
 
+# Store successful downloads by exact URL. A failed prefetch falls through
+# to the normal download and release fallback in Add-Tool.
+Function Receive-ToolDownload($url, $download) {
+  try {
+    $bytes = $download.GetAwaiter().GetResult()
+    if ($bytes.Length) { $prefetched_tools[$url] = $bytes }
+  } catch {
+    Write-Verbose 'Tool prefetch failed, retrying during installation'
+  }
+}
+
 # Function to add tools.
 Function Add-Tool() {
   Param (
@@ -285,7 +298,6 @@ Function Add-Tool() {
     $skip_composer_github_auth,
     [Parameter(Position = 4, Mandatory = $false)]
     $checksum,
-    [byte[]] $prefetched,
     [ref] $InstalledVersion
   )
   $checksum_regex = '^sha(256|512):[0-9a-fA-F]+$'
@@ -310,9 +322,7 @@ Function Add-Tool() {
   $cache_path = "$env:TEMP\$tool-$cache_key$tool_ext"
   $use_cache = -not (Test-MutableToolUrl $urls[0])
   $status_code = 200
-  if ($prefetched -and -not $checksum) {
-    [IO.File]::WriteAllBytes($tool_path, $prefetched)
-  } elseif ($use_cache -and (Test-Path $cache_path -PathType Leaf)) {
+  if ($use_cache -and (Test-Path $cache_path -PathType Leaf)) {
     if($checksum -and -not(Test-ToolChecksum $cache_path $checksum)) {
       Remove-Item $cache_path -Force -ErrorAction SilentlyContinue
       $status_code = 'checksum_mismatch'
@@ -324,7 +334,13 @@ Function Add-Tool() {
     if (Test-Path $tool_path) { Copy-Item $tool_path -Destination $backup_path -Force }
     foreach ($url in $urls){
       try {
-        $status_code = (Invoke-WebRequest -Passthru -Uri $url -UserAgent $tool_user_agent -OutFile $tool_path).StatusCode
+        if ($prefetched_tools.ContainsKey($url)) {
+          [IO.File]::WriteAllBytes($tool_path, $prefetched_tools[$url])
+          [void]$prefetched_tools.Remove($url)
+          $status_code = 200
+        } else {
+          $status_code = (Invoke-WebRequest -Passthru -Uri $url -UserAgent $tool_user_agent -OutFile $tool_path).StatusCode
+        }
       } catch {
         $status_code = 0
         if($url -match '^https://github\.com/[^/]+/[^/]+/releases/latest/download/[^/?#]+$') {
@@ -415,17 +431,14 @@ Function Start-PieDownload {
 
 # Install implicit PIE only after the requesting PHAR has been verified.
 Function Add-ImplicitPie {
-  $prefetched = $null
   if ($pie_client) {
     try {
-      $prefetched = $pie_download.GetAwaiter().GetResult()
-    } catch {
-      # Retry with the regular download and release fallback.
+      Receive-ToolDownload $pie_url $pie_download
     } finally {
       $pie_client.Dispose()
     }
   }
-  Add-Tool $pie_url pie '-V' -Prefetched $prefetched
+  Add-Tool $pie_url pie '-V'
 }
 
 # The tool decides which releases use PIE and configures the installed PHAR.
@@ -528,7 +541,7 @@ Function Add-ComposerTool() {
       Return
     }
   }
-  Enable-PhpExtension -Extension curl, mbstring, openssl -Path $php_dir
+  Enable-LocalExtension -Extension $context.Config.defaultExtensions
   $log = Add-ComposerToolHelper $tool $release $prefix $scope $composer_args
   if(Test-Path $composer_bin\composer) {
     Copy-Item -Path "$bin_dir\composer" -Destination "$composer_bin\composer" -Force

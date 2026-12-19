@@ -15,7 +15,7 @@ Function Add-Imagick() {
     } elseif ($extension -notin @('imagick', 'imagick-stable')) {
       $params['stability'] = $extension.Substring(8)
     }
-    $restore_enabled = $params.Count -gt 1 -and [bool](Get-PhpExtension -Path $php_dir | Where-Object { $_.Handle -eq 'imagick' -and $_.State -eq 'Enabled' })
+    $restore_enabled = $params.Count -gt 1 -and [bool](Get-LoadedExtension $params.Extension)
     if ($restore_enabled) {
       # PhpManager inspects PHP while the old DLL is moved aside for replacement.
       Disable-PhpExtension -Extension imagick -Path $php_dir

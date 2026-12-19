@@ -54,6 +54,21 @@ describe('Extension tests', () => {
     expect(script.trim()).toBe('Add-Extension mbstring');
   });
 
+  it('batches adjacent Windows extensions while preserving pins and deferring removals', async () => {
+    const script = await extensions.addExtensionWindows(
+      'gd, intl, :gd, xdebug-3.4.0, pdo_mysql, zip, ast-beta, mbstring',
+      '8.4'
+    );
+    expect(script.trim().split('\n')).toEqual([
+      'Add-ExtensionBatch gd,intl',
+      'Add-Extension xdebug stable 3.4.0',
+      'Add-ExtensionBatch pdo_mysql,zip',
+      'Add-Extension ast beta',
+      'Add-Extension mbstring',
+      'Disable-Extension gd'
+    ]);
+  });
+
   it.each`
     extension                                    | version  | output
     ${'none'}                                    | ${'7.4'} | ${'disable_all_shared'}

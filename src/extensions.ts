@@ -245,6 +245,15 @@ export async function addExtensionWindows(
         break;
     }
   });
+  // Group adjacent plain requests only. Pins and custom installers keep their order.
+  if (extensions.length > 1) {
+    add_script = add_script.replace(
+      /(?:\nAdd-Extension \w+(?=\n|$)){2,}/g,
+      group =>
+        '\nAdd-ExtensionBatch ' +
+        group.split('\nAdd-Extension ').slice(1).join(',')
+    );
+  }
   return add_script + remove_script;
 }
 

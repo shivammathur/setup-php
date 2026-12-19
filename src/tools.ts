@@ -49,6 +49,7 @@ export interface ToolData {
   function?: ToolFunction;
   alias?: string;
   requires_pie?: boolean;
+  prefetch?: boolean;
   url: string;
   uri?: string;
   error?: string;
@@ -534,6 +535,8 @@ export async function addComposer(data: ToolData): Promise<string> {
   }
   const use_cache: boolean = (await utils.readEnv('NO_TOOLS_CACHE')) !== 'true';
   data.url = use_cache ? `${cache_url},${source_url}` : source_url;
+  data.prefetch =
+    data.php_version !== 'pre' && data.url.startsWith(releases_url);
   data.version_parameter = data.version + skip_composer_github_auth;
   return await addArchive(data);
 }
@@ -788,11 +791,13 @@ export async function supportsChecksum(data: ToolData): Promise<boolean> {
  * @param tools_csv
  * @param php_version
  * @param os
+ * @param prefetch Primary URLs to download during PHP installation
  */
 export async function addTools(
   tools_csv: string,
   php_version: string,
-  os: string
+  os: string,
+  prefetch?: string[]
 ): Promise<string> {
   let script = '\n';
   if (tools_csv === 'none') {
@@ -864,6 +869,7 @@ export async function addTools(
         );
         break;
     }
+    if (data.prefetch) prefetch?.push(data.url.split(',')[0]);
   }
 
   return script;

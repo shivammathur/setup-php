@@ -2,7 +2,7 @@
 Function Test-PhpstanPie {
   Param([string] $release)
 
-  if ([version]$version -lt [version]'8.2' -or $version -match $nightly_versions -or $installed.Architecture -ne 'x64') {
+  if ([version]$version -lt [version]'8.2' -or $context.Nightly -or $installed.Architecture -ne 'x64') {
     return $false
   }
   if ($release -eq 'latest') {

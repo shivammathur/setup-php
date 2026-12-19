@@ -36,10 +36,11 @@ Function Add-PhalconFromGitHub() {
   )
   $zip_url = Get-PhalconReleaseAssetUrl $Semver
   if($zip_url) {
-    Get-File -Url $zip_url -OutFile $ENV:RUNNER_TOOL_CACHE\phalcon.zip > $null 2>&1
-    Expand-Archive -Path $ENV:RUNNER_TOOL_CACHE\phalcon.zip -DestinationPath $ENV:RUNNER_TOOL_CACHE\phalcon -Force > $null 2>&1
-    Copy-Item -Path "$ENV:RUNNER_TOOL_CACHE\phalcon\php_phalcon.dll" -Destination "$ext_dir\php_phalcon.dll"
-    Enable-PhpExtension -Extension phalcon -Path $php_dir
+    $archive = Join-Path $env:RUNNER_TOOL_CACHE 'phalcon.zip'
+    Get-File -Url $zip_url -OutFile $archive
+    if (!(Install-ExtensionArchive phalcon $archive)) {
+      throw "Unexpected Phalcon release archive"
+    }
   } else {
     throw "Unable to get Phalcon release from the GitHub release"
   }
@@ -84,16 +85,16 @@ Function Add-Phalcon() {
 
     if($extension_version -eq '4') {
       if (Test-Path $ext_dir\php_psr.dll) {
-        Enable-PhpExtension -Extension psr -Path $php_dir
+        Enable-LocalExtension -Extension psr
       } else {
         Install-Phpextension -Extension psr -MinimumStability stable -Path $php_dir
       }
     }
 
     if(Test-Path $ext_dir\php_phalcon.dll) {
-      $phalcon = Get-PhpExtension $ext_dir\php_phalcon.dll
-      if($phalcon.Version[0] -eq $extension_version) {
-        Enable-PhpExtension -Extension phalcon -Path $php_dir
+      $phalcon = Get-ExtensionInfo "$ext_dir\php_phalcon.dll" phalcon
+      if($phalcon -and $phalcon.Version[0] -eq $extension_version) {
+        Enable-LocalExtension -Extension phalcon -Info $phalcon
       } else {
         $status = 'Installed and enabled'
         Remove-Item $ext_dir\php_phalcon.dll

@@ -6,8 +6,7 @@ Function Test-Extension() {
     [string]
     $extension
   )
-  $extension_info = Get-PhpExtension -Path $php_dir | Where-Object { $_.Name -eq $extension -or $_.Handle -eq $extension }
-  return $null -ne $extension_info
+  return (Get-LoadedExtension $extension) -or (Get-LocalExtension $extension)
 }
 
 # Function to add extension log.
@@ -38,6 +37,7 @@ Function Set-ExtensionPrerequisites
     $extension
   )
   $deps_dir = "$ext_dir\$extension-vc$($installed.VCVersion)-$arch"
+  if (!(Test-Path -LiteralPath $deps_dir)) { return }
   $deps = Get-ChildItem -Recurse -Path $deps_dir
   if ($deps.Count -ne 0) {
     # Symlink dependencies instead of adding the directory to PATH ...
@@ -57,12 +57,12 @@ Function Enable-Extension() {
     [ValidateNotNull()]
     [ValidateLength(1, [int]::MaxValue)]
     [string]
-    $extension
+    $extension,
+    $Info
   )
   Enable-ExtensionDependencies $extension
-  Enable-PhpExtension -Extension $extension -Path $php_dir
   Set-ExtensionPrerequisites $extension
-  Add-Log $tick $extension "Enabled"
+  Enable-LocalExtension -Extension $extension -Info $Info
 }
 
 # Function to add custom built PHP extension for nightly builds.
@@ -101,9 +101,7 @@ Function Add-PieExtension {
   } finally {
     $env:COMPOSER_ROOT_VERSION, $env:PKG_CONFIG_LIBDIR, $env:PKG_CONFIG_PATH = $previous
   }
-  Enable-PhpExtension -Extension $extension -Path $php_dir
-  & "$php_dir\php.exe" -r 'exit(extension_loaded($argv[1]) ? 0 : 1);' -- $extension
-  if ($LASTEXITCODE -ne 0) { throw "Could not load $extension" }
+  Enable-LocalExtension -Extension $extension
   Add-Log $tick $extension 'Installed and enabled'
 }
 
@@ -126,114 +124,85 @@ Function Add-Extension {
     [string]
     $extension_version = ''
   )
-  $minimum_stability_requested = $PSBoundParameters.ContainsKey('stability') -and $extension_version -eq ''
-  $extension_backup = ''
+  $explicit = $PSBoundParameters.ContainsKey('stability') -or [bool]$extension_version
+  $backup = $null
   $restore_startup_errors = $false
   try {
-    $deps_dir = "$ext_dir\$extension-vc$($installed.VCVersion)-$arch"
-    New-Item $deps_dir -Type Directory -Force > $null 2>&1
-    $cached = $extension_version -ne '' -and (Test-Path "$ext_dir\$extension-$extension_version")
-    $extension_info = $null
-    if(-not $cached) {
-      $extension_info = Get-PhpExtension -Path $php_dir | Where-Object { $_.Name -eq $extension -or $_.Handle -eq $extension }
-    }
-    # Bundled DLLs follow PHP's version or have no version on PHP 5.
-    $bundled = $null -ne $extension_info -and (
-      $extension_info.State -eq 'Builtin' -or $extension_info.Version -eq $installed.FullVersion -or
-      ($version -like '5.*' -and !$extension_info.Version)
-    )
-    $replace = !$bundled -and ($minimum_stability_requested -or ($extension_version -ne '' -and $extension_info.Version -ne $extension_version))
-    # Only suppress startup errors while probing a cached DLL or replacing an installed DLL.
-    if($cached -or ($replace -and (Test-Path "$ext_dir\php_$extension.dll"))) {
-      $startup_errors = Get-PhpIniKey -Key display_startup_errors -Path "$php_dir\php.ini"
-      if($startup_errors -notmatch '^(0|off|false|no)$') {
-        $restore_startup_errors = $true
-        Set-PhpIniKey -Key display_startup_errors -Value Off -Path "$php_dir\php.ini"
+    # A module can be loaded from outside extension_dir. Only a matching pin
+    # or a built-in can bypass installation when a version was requested.
+    if ($extension_version) {
+      $active = Get-LoadedExtensionVersion $extension
+      if (Test-ExtensionVersion $active $extension_version $stability) {
+        Add-Log $tick $extension 'Enabled'
+        return
       }
     }
-    if($cached) {
-      # Preserve the active DLL before probing a cache entry for another PHP build.
-      if(Test-Path "$ext_dir\php_$extension.dll") {
-        $extension_info = Get-PhpExtension -Path "$ext_dir\php_$extension.dll"
-        $backup_name = if($extension_info.Version) { "$extension-$($extension_info.Version)" } else { "$extension.bak" }
-        Copy-Item "$ext_dir\php_$extension.dll" "$ext_dir\$backup_name" -Force -ErrorAction Stop
-        $extension_backup = "$ext_dir\$backup_name"
-      }
-      Copy-Item "$ext_dir\$extension-$extension_version" "$ext_dir\php_$extension.dll" -Force
-      try {
-        Enable-ExtensionDependencies $extension
-        Enable-PhpExtension -Extension $extension -Path $php_dir
-        Set-ExtensionPrerequisites $extension
-        $cached_extension = Get-PhpExtension -Path $php_dir | Where-Object { ($_.Name -eq $extension -or $_.Handle -eq $extension) -and $_.State -eq 'Enabled' }
-        if($null -ne $cached_extension) {
-          Add-Log $tick $extension "Enabled"
-          return
-        }
-      } catch {
-        Write-Verbose "Could not enable cached ${extension}: $_"
-      }
-      # A cached DLL may target another PHP build; install it again if it did not load.
-      Remove-Item "$ext_dir\php_$extension.dll" -Force
-      $extension_info = $null
+    $info = Get-LocalExtension $extension
+    if (!$info -and (Get-LoadedExtension $extension -NoIni:$explicit)) {
+      Add-Log $tick $extension 'Enabled'
+      return
     }
-    if ($null -ne $extension_info -and !$replace) {
-      switch ($extension_info.State) {
-        'Builtin' {
-          Add-Log $tick $extension "Enabled"
-        }
-        'Enabled' {
-          Add-Log $tick $extension "Enabled"
-        }
-        default {
-          Enable-Extension $extension_info.Handle
-        }
-      }
-    }
-    else {
-      if(($version -match $nightly_versions) -and (Select-String -Path $src\configs\windows_extensions -Pattern $extension -SimpleMatch -Quiet)) {
-        Add-ExtensionFromGithub $extension
-      } else {
-        # Patch till DLLs for PHP 8.1 and above are released as stable.
-        $minimumStability = $stability
-        if ($version -match '8.[1-4]' -and $stability -eq 'stable') {
-          $minimumStability = 'snapshot'
-        }
-        if ($extension -eq 'msgpack' -and $version -match '^5\.[3-6]$' -and -not $PSBoundParameters.ContainsKey('stability')) {
-          $minimumStability = 'beta'
-        }
-        $maximumStability = if ($extension_version -eq '') { 'stable' } else { $stability }
 
-        $params = @{ Extension = $extension; MinimumStability = $minimumStability; MaximumStability = $maximumStability; Path = $php_dir; AdditionalFilesPath = $deps_dir; NoDependencies = $true }
-        if ($extension_version -ne '')
-        {
-          $params["Version"] = $extension_version
-        }
-        # If extension for a different version exists
-        if(Test-Path $ext_dir\php_$extension.dll) {
-          # Keep backups outside PhpManager's DLL scan and reuse known versions as cache entries.
-          $backup_name = if($extension_info.Version) { "$extension-$($extension_info.Version)" } else { "$extension.bak" }
-          Move-Item $ext_dir\php_$extension.dll "$ext_dir\$backup_name" -Force -ErrorAction Stop
-          $extension_backup = "$ext_dir\$backup_name"
-        }
-        Install-PhpExtension @params
-        Set-ExtensionPrerequisites $extension
+    $bundled = $info -and ($info.Version -eq $installed.FullVersion -or ($version -like '5.*' -and !$info.Version))
+    $use_local = $info -and ($bundled -or !$explicit -or
+      ($extension_version -and (Test-ExtensionVersion $info.Version $extension_version $stability)))
+    if ($use_local) {
+      Enable-Extension $extension -Info $info
+      if (!$extension_version -or $bundled) {
+        Add-Log $tick $extension 'Enabled'
+        return
       }
-      Add-Log $tick $extension "Installed and enabled"
     }
-    if(!$bundled -and $extension_version -ne '' -and (Test-Path "$ext_dir\php_$extension.dll")) {
-      Copy-Item "$ext_dir\php_$extension.dll" "$ext_dir\$extension-$extension_version" -Force
+
+    $dll = if ($info) { $info.Filename } else { Join-Path $ext_dir "php_$extension.dll" }
+    $cache = Join-Path $ext_dir "$extension-$extension_version"
+    $message = 'Enabled'
+    $from_cache = $false
+    if (!$use_local) {
+      $cached = $extension_version -and [IO.File]::Exists($cache)
+      $exists = [IO.File]::Exists($dll)
+      if ($cached -or ($exists -and !$info)) {
+        $startup_errors = Get-PhpIniKey -Key display_startup_errors -Path $installed.IniPath
+        if ($startup_errors -notmatch '^(0|off|false|no)$') {
+          $restore_startup_errors = $true
+          Set-PhpIniKey -Key display_startup_errors -Value Off -Path $installed.IniPath
+        }
+      }
+      if ($exists) {
+        $name = if ($info.Version -and $info.Version -ne $extension_version) { "$extension-$($info.Version)" } else { "$extension.bak" }
+        $saved = Join-Path $ext_dir $name
+        Copy-Item -LiteralPath $dll -Destination $saved -Force -ErrorAction Stop
+        $backup = $saved
+      }
+      if ($cached) {
+        $from_cache = Enable-CachedExtension $extension $extension_version $stability $cache $dll $backup
+      }
+      if (!$from_cache) {
+        # PhpManager upgrades compatible DLLs at their existing filename.
+        if ($exists -and !$info) { Remove-Item -LiteralPath $dll -Force -ErrorAction Stop }
+        Install-RequestedExtension $extension $extension_version $stability $explicit
+        $message = 'Installed and enabled'
+      }
     }
+
+    if ($extension_version) {
+      $active = Get-LoadedExtensionVersion $extension
+      if (!(Test-ExtensionVersion $active $extension_version $stability)) {
+        throw "Expected $extension $extension_version ($stability), loaded '$active'"
+      }
+      if (!$from_cache -and [IO.File]::Exists($dll)) { Copy-Item -LiteralPath $dll -Destination $cache -Force }
+    }
+    Add-Log $tick $extension $message
   } catch {
-    if($extension_backup -ne '') {
-      Copy-Item $extension_backup "$ext_dir\php_$extension.dll" -Force
-    }
+    Write-Verbose "Cannot install ${extension}: $_"
+    if ($backup) { Copy-Item -LiteralPath $backup -Destination $dll -Force }
     Add-Log $cross $extension "Could not install $extension on PHP $( $installed.FullVersion )"
   } finally {
-    if($restore_startup_errors) {
-      if($null -eq $startup_errors) {
-        Set-PhpIniKey -Key display_startup_errors -Delete -Path "$php_dir\php.ini"
+    if ($restore_startup_errors) {
+      if ($null -eq $startup_errors) {
+        Set-PhpIniKey -Key display_startup_errors -Delete -Path $installed.IniPath
       } else {
-        Set-PhpIniKey -Key display_startup_errors -Value $startup_errors -Path "$php_dir\php.ini"
+        Set-PhpIniKey -Key display_startup_errors -Value $startup_errors -Path $installed.IniPath
       }
     }
   }
@@ -260,8 +229,8 @@ Function Enable-ExtensionDependencies {
   $entry = findstr /r "$extension`:.*" $env:TEMP\map$version.orig
   if($entry) {
     $entry.split(':')[1].trim().split(' ') | ForEach-Object {
-      if (-not(php -m | findstr -i $_)) {
-        Enable-PhpExtension -Extension $_ -Path $php_dir
+      if ($_ -and !(Get-LoadedExtension $_)) {
+        Enable-LocalExtension -Extension $_
       }
     }
   }
@@ -317,8 +286,9 @@ Function Disable-Extension() {
     [string]
     $DisableDependents
   )
-  if(php -m | findstr -i $extension) {
-    if(Test-Path $ext_dir\php_$extension.dll) {
+  $local = Get-LocalExtension $extension
+  if (Get-LoadedExtension $extension) {
+    if ($local) {
       try {
         $params = @{ Extension = $extension; DisableDependents = ($DisableDependents -ne 'false') }
         Disable-ExtensionHelper @params
@@ -329,7 +299,7 @@ Function Disable-Extension() {
     } else {
       Add-Log $cross ":$extension" "Could not disable $extension on PHP $($installed.FullVersion) as it not a shared extension"
     }
-  } elseif(Test-Path $ext_dir\php_$extension.dll) {
+  } elseif ($local) {
     Add-Log $tick ":$extension" "Disabled"
   } else {
     Add-Log $tick ":$extension" "Could not find $extension on PHP $($installed.FullVersion)"
@@ -339,7 +309,7 @@ Function Disable-Extension() {
 # Function to disable shared extensions.
 Function Disable-AllShared() {
   Get-ExtensionMap
-  (Get-Content $php_dir\php.ini) | Where-Object {$_ -notmatch '^(zend_)?extension\s*='} | Set-Content $php_dir\php.ini
+  (Get-Content -LiteralPath $installed.IniPath) | Where-Object {$_ -notmatch '^(zend_)?extension\s*='} | Set-Content -LiteralPath $installed.IniPath
   New-Item $env:TEMP\extdisabled\$version -Type Directory -Force > $null 2>&1
   Get-Childitem $ext_dir\*.dll | ForEach-Object {
     New-Item ("$env:TEMP\extdisabled\$version\" + ($_.Name.split('.')[0].split('_')[1])) -Type File -Force > $null 2>&1

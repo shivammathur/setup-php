@@ -35,11 +35,17 @@ export async function getScript(os: string): Promise<string> {
   const ini_file: string = await utils.parseIniFile(
     await utils.getInput('ini-file', false)
   );
+  const prefetch: string[] = [];
+  const tool_script = await tools.addTools(tools_csv, version, os, prefetch);
   let script = `. ${utils.safeArg(script_path, os)} '${version}' ${ini_file}`;
+  if (os === 'win32' && prefetch.length) {
+    script +=
+      ' -ToolUrls ' + prefetch.map(url => utils.safeArg(url, os)).join(',');
+  }
   if (extension_csv) {
     script += await extensions.addExtension(extension_csv, version, os);
   }
-  script += await tools.addTools(tools_csv, version, os);
+  script += tool_script;
   if (coverage_driver) {
     script += await coverage.addCoverage(coverage_driver, version, os);
   }

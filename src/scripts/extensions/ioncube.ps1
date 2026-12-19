@@ -24,7 +24,7 @@ Function Add-Ioncube() {
       Expand-Archive -Path $ext_dir\ioncube.zip -DestinationPath $ext_dir -Force
       Copy-Item $ext_dir\ioncube\ioncube_loader_win_$version.dll $ext_dir\php_ioncube.dll
     }
-    "zend_extension=$ext_dir\php_ioncube.dll`r`n" + (Get-Content $php_dir\php.ini -Raw) | Set-Content $php_dir\php.ini
+    "zend_extension=$ext_dir\php_ioncube.dll`r`n" + (Get-Content $installed.IniPath -Raw) | Set-Content $installed.IniPath
     Add-Log $tick "ioncube" $status
     Add-LicenseLog
   } catch {

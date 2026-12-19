@@ -1,0 +1,38 @@
+{
+  "phpRoot": "C:\\tools\\php",
+  "binDir": "C:\\tools\\bin",
+  "caFile": "ssl\\cacert.pem",
+  "phpBuilder": "https://github.com/shivammathur/php-builder-windows",
+  "phpWindows": "https://downloads.php.net/~windows",
+  "phpManager": "https://github.com/mlocati/powershell-phpmanager/releases/latest/download/PhpManager.zip",
+  "nightlyFallback": "https://dl.cloudsmith.io/public/shivammathur/php-builder-windows/raw/files/Get-PhpNightly.ps1",
+  "printf": {
+    "paths": ["%ProgramFiles%\\Git\\usr\\bin\\printf.exe", "%SystemDrive%\\msys64\\usr\\bin\\printf.exe"],
+    "url": "https://github.com/shivammathur/printf/releases/latest/download/printf-x64.zip"
+  },
+  "vcRedist": {
+    "version": "4.1.527",
+    "repository": "https://github.com/aaronparker/VcRedist"
+  },
+  "prefetchTimeoutSeconds": 15,
+  "minimumSelfHosted": "5.6",
+  "architectures": {"32": "x86", "64": "x64"},
+  "minimumX64": "7.0",
+  "minimumDirectInstall": "8.0",
+  "ini": {
+    "jit.ini": "8.0",
+    "xdebug.ini": "7.2"
+  },
+  "defaultExtensions": ["openssl", "curl", "mbstring"],
+  "toolExtensions": {"pie": ["openssl"]},
+  "optionalExtensions": ["opcache"],
+  "minimumStability": [
+    {"php": "^8\\.[1-4]$", "stability": "snapshot"},
+    {"php": "^5\\.[3-6]$", "extension": "msgpack", "stability": "beta"}
+  ],
+  "legacyOpenSSL": {
+    "before": "5.5",
+    "release": "openssl-1.0.2u",
+    "files": ["libeay32.dll", "ssleay32.dll"]
+  }
+}

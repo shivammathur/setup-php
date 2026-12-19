@@ -90,7 +90,7 @@ Function Add-Oci() {
         Add-BundledOci
       }
       if($version -lt '5.6' -and $extension -eq 'oci8') {
-        Add-Content -Value "`r`nextension=php_oci8.dll" -Path $php_dir\php.ini
+        Add-Content -Value "`r`nextension=php_oci8.dll" -Path $installed.IniPath
       } else {
         Enable-PhpExtension $extension -Path $php_dir
       }

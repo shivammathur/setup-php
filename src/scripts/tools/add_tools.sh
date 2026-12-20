@@ -33,7 +33,7 @@ get_tool_version() {
 configure_composer() {
   tool_path=$1
   sudo ln -sf "$tool_path" "$tool_path.phar"
-  php -r "try {\$p=new Phar('$tool_path.phar', 0);exit(0);} catch(Exception \$e) {exit(1);}"
+  sudo "$(command -v php)" -r 'try {$p=new Phar($argv[1], 0);exit(0);} catch(Exception $e) {exit(1);}' -- "$tool_path.phar"
   if [ $? -eq 1 ]; then
     add_log "${cross:?}" "composer" "Could not download composer"
     exit 1

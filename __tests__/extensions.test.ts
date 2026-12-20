@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as extensions from '../src/extensions.js';
+import * as utils from '../src/utils.js';
 
 describe('Extension tests', () => {
   it.each`
@@ -110,9 +111,9 @@ describe('Extension tests', () => {
   `(
     'checking addExtensionOnLinux for extension $extension on version $version',
     async ({extension, version, output}) => {
-      expect(
-        await extensions.addExtension(extension, version, 'linux')
-      ).toContain(output);
+      const script = await extensions.addExtension(extension, version, 'linux');
+      expect(utils.optimizeScript(script, 'linux')).toBe(script);
+      expect(script).toContain(output);
     }
   );
 
@@ -135,7 +136,7 @@ describe('Extension tests', () => {
     ${'oci8'}                                    | ${'7.3'} | ${'add_oci oci8'}
     ${'pcov'}                                    | ${'5.6'} | ${'add_log "$cross" "pcov" "pcov is not supported on PHP 5.6"'}
     ${'pdo_oci'}                                 | ${'7.3'} | ${'add_oci pdo_oci'}
-    ${'pecl_http'}                               | ${'7.3'} | ${'add_http'}
+    ${'http, pecl_http, raphf'}                  | ${'7.3'} | ${'prepare_brew_extensions pecl_http raphf\n'}
     ${'relay-1.2.3'}                             | ${'7.4'} | ${'add_relay relay-1.2.3'}
     ${'relay-nightly'}                           | ${'8.6'} | ${'add_relay relay-nightly'}
     ${'sqlite'}                                  | ${'7.2'} | ${'add_extension sqlite3'}
@@ -144,9 +145,12 @@ describe('Extension tests', () => {
   `(
     'checking addExtensionOnDarwin for extension $extension on version $version',
     async ({extension, version, output}) => {
-      expect(
-        await extensions.addExtension(extension, version, 'darwin')
-      ).toContain(output);
+      const script = await extensions.addExtension(
+        extension,
+        version,
+        'darwin'
+      );
+      expect(utils.optimizeScript(script, 'darwin')).toContain(output);
     }
   );
 

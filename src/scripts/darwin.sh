@@ -2,6 +2,7 @@
 handle_dependency_extensions() {
   local formula=$1
   local extension=$2
+  local dependency_extensions=()
   formula_file="${tap_dir:?}/$ext_tap/Formula/$extension@${version:?}.rb"
   [ -e "$formula_file" ] || formula_file="$tap_dir/$ext_tap/Formula/$formula@$version.rb"
   if [ -e "$formula_file" ]; then
@@ -58,27 +59,140 @@ get_renamed_formula() {
 
 # Function to copy extension binaries to the extension directory.
 copy_brew_extensions() {
-  local formula=$1
+  local formula=$1 formula_file deps dependency extension_file dylib
   formula_file="$tap_dir/$ext_tap/Formula/$formula@$version.rb"
   deps="$(grep -Eo 'depends_on "shivammathur[^"]+' "$formula_file" | cut -d '/' -f 3 | tr '\n' ' ')"
   IFS=' ' read -r -a deps <<< "$formula@$version $deps"
   for dependency in "${deps[@]}"; do
     extension_file="${brew_prefix:?}/opt/$dependency/$(get_extension_from_formula "${dependency%@*}").so"
-    [ -e "$extension_file" ] && sudo cp "$extension_file" "$ext_dir"
+    # Some tap dependencies (e.g. firebird-client) are libraries, not modules.
+    if [ -e "$extension_file" ]; then
+      sudo cp "$extension_file" "$ext_dir" || return $?
+    elif [ "$dependency" = "$formula@$version" ]; then
+      return 1
+    fi
   done
   if [ -d "$brew_prefix"/Cellar/"$formula"@"$version" ]; then
-    sudo find -- "$brew_prefix"/Cellar/"$formula"@"$version" -name "*.dylib" -exec cp {} "$ext_dir" \;
+    while IFS= read -r -d '' dylib; do
+      sudo cp "$dylib" "$ext_dir" || return $?
+    done < <(find "$brew_prefix/Cellar/$formula@$version" -name '*.dylib' -print0)
   fi
 }
 
-# Install an extension and its variant-specific dependencies with the current Brew state.
+# Install and link the requested formulae together so Brew can share its download queue.
+install_brew_kegs() {
+  local formula
+  local formulae=() kegs=()
+  for formula in "$@"; do
+    handle_dependency_extensions "$formula" "$(get_extension_from_formula "$formula")" || return $?
+    formulae+=("$ext_tap/$formula@$version")
+    kegs+=("$formula@$version")
+  done
+  safe_brew install --skip-link "${brew_opts[@]}" "${formulae[@]}" &&
+    brew link --overwrite --force "${kegs[@]}"
+}
+
 install_brew_extension() {
-  local formula=$1
-  local extension=$2
-  handle_dependency_extensions "$formula" "$extension" &&
-  safe_brew install --skip-link "${brew_opts[@]}" "$ext_tap/$formula@$version" &&
-  brew link --overwrite --force "$formula@$version" &&
-  copy_brew_extensions "$formula"
+  install_brew_kegs "$1" && copy_brew_extensions "$1"
+}
+
+# Check PHP once for all newly available kegs, even when Brew is quiet.
+report_brew_progress() {
+  local pid=$1 index extension modules last_progress=$SECONDS
+  local pending=("${!formulae[@]}")
+  while kill -0 "$pid" 2>/dev/null; do
+    modules=''
+    for index in "${pending[@]}"; do
+      extension=${extensions[index]}
+      [ -e "$brew_prefix/opt/${formulae[index]}@$version/$extension.so" ] || continue
+      if [ -z "$modules" ]; then
+        modules="$(php -m 2>/dev/null)" || break
+      fi
+      grep -Fixq -- "$extension" <<< "$modules" || continue
+      unset 'pending[index]'
+      if copy_brew_extensions "${formulae[index]}" >/dev/null 2>&1; then
+        add_log "${tick:?}" "$extension" "Installed and enabled"
+        brew_reported+=("$extension")
+        last_progress=$SECONDS
+      fi
+    done
+    if [ $((SECONDS - last_progress)) -ge 10 ]; then
+      printf '  Homebrew is still installing extensions...\n'
+      last_progress=$SECONDS
+    fi
+    sleep 0.5
+  done
+}
+
+# Skip a handler only for a terminal failure or a verified, loaded module.
+brew_extension_reported() {
+  local extension
+  extension="$(get_extension_from_formula "$1")"
+  [[ " ${brew_failed[*]} " == *" $extension "* ]] && return 0
+  [[ " ${brew_reported[*]} " == *" $extension "* ]] && grep -Fixq "$extension" /tmp/php"${version:?}"_extensions
+}
+
+# Keep the normal handlers for disabled modules, variants and individual retries.
+prepare_brew_extensions() {
+  local formula extension extension_list=/tmp/php${version:?}_extensions
+  local missing=() formulae=() extensions=() pid index linked=true
+  brew_reported=()
+  brew_failed=()
+  [[ "$version" =~ ${old_versions:?} || -n "$(get_php_formula_suffix)" ]] && return 0
+  php -m > "$extension_list" || return 0
+  for formula in "$@"; do
+    extension="$(get_extension_from_formula "$formula")"
+    if grep -Fixq "$extension" "$extension_list"; then
+      add_log "${tick:?}" "$extension" "Enabled"
+      brew_reported+=("$extension")
+    elif ! shared_extension "$extension"; then
+      missing+=("$formula")
+    fi
+  done
+  [ "${#missing[@]}" -gt 1 ] || return 0
+  add_brew_tap "$php_tap"
+  add_brew_tap "$ext_tap"
+  for formula in "${missing[@]}"; do
+    formula="$(get_renamed_formula "$formula")"
+    [ -f "$tap_dir/$ext_tap/Formula/$formula@$version.rb" ] || continue
+    [[ " ${formulae[*]} " == *" $formula "* ]] && continue
+    formulae+=("$formula")
+    extensions+=("$(get_extension_from_formula "$formula")")
+  done
+  [ "${#formulae[@]}" -gt 1 ] || return 0
+
+  (
+    patch_brew
+    SETUP_PHP_BREW_RETRY_ATTEMPTS=1 install_brew_kegs "${formulae[@]}"
+  ) >/dev/null 2>&1 &
+  pid=$!
+  report_brew_progress "$pid"
+  wait "$pid" || linked=false
+
+  # PHP can load directly from opt even when linking failed. Recover each
+  # affected keg independently before accepting the final module list.
+  for index in "${!formulae[@]}"; do
+    formula=${formulae[index]}
+    extension=${extensions[index]}
+    [ -d "$brew_prefix/opt/$formula@$version" ] || continue
+    if { [ "$linked" = true ] || brew link --overwrite --force "$formula@$version"; } &&
+       { [[ " ${brew_reported[*]} " == *" $extension "* ]] || copy_brew_extensions "$formula"; }; then
+      continue
+    fi >/dev/null 2>&1
+    (update_dependencies && install_brew_extension "$formula") >/dev/null 2>&1 || {
+      brew_failed+=("$extension")
+      add_log "${cross:?}" "$extension" "Could not link or copy $extension on PHP $semver"
+    }
+  done
+
+  php -m > "$extension_list" || return 0
+  for extension in "${extensions[@]}"; do
+    [[ " ${brew_reported[*]} ${brew_failed[*]} " == *" $extension "* ]] && continue
+    if grep -Fixq "$extension" "$extension_list"; then
+      add_log "$tick" "$extension" "Installed and enabled"
+      brew_reported+=("$extension")
+    fi
+  done
 }
 
 # Function to install a php extension from shivammathur/extensions tap.
@@ -97,8 +211,8 @@ add_brew_extension() {
     (
       patch_brew
       # Keep the watchdog, but refresh before retrying a failed first attempt.
-      SETUP_PHP_BREW_RETRY_ATTEMPTS=1 install_brew_extension "$formula" "$extension" || {
-        update_dependencies && install_brew_extension "$formula" "$extension"
+      SETUP_PHP_BREW_RETRY_ATTEMPTS=1 install_brew_extension "$formula" || {
+        update_dependencies && install_brew_extension "$formula"
       }
     ) >/dev/null 2>&1 || {
       if [ -n "$expected_version" ]; then

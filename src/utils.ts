@@ -251,6 +251,37 @@ export function sanitizeShellInput(value: string, strict = false): string {
   return value.replace(pattern, '');
 }
 
+/** Batch adjacent unpinned Homebrew installs and retain their fallback commands. */
+export function optimizeScript(script: string, os: string): string {
+  if (os !== 'darwin') return script;
+
+  // Custom installers include the line that sources their helper.
+  const brew =
+    /^add_brew_extension (\w+) (?:zend_)?extension$|^\. .+\.sh"?\nadd_\w+ (couchbase|event|gearman|geos|pdo_firebird|(?:pdo_)?sqlsrv|(?:pecl_)?http)$/gm;
+  const commands = [...script.matchAll(brew)];
+  let result = '';
+  let end = 0;
+  for (let i = 0; i < commands.length;) {
+    const start = commands[i].index;
+    result += script.slice(end, start);
+    const formulae = new Set<string>();
+    let handlers = '';
+    do {
+      const command = commands[i++];
+      const formula =
+        command[1] ?? (command[2] === 'http' ? 'pecl_http' : command[2]);
+      formulae.add(formula);
+      handlers += `\nbrew_extension_reported ${formula} || {\n${command[0]}\n}`;
+      end = command.index + command[0].length;
+    } while (commands[i]?.index === end + 1);
+    result +=
+      formulae.size > 1
+        ? 'prepare_brew_extensions ' + [...formulae].join(' ') + handlers
+        : script.slice(start, end);
+  }
+  return result + script.slice(end);
+}
+
 /**
  * Function to break extension csv into an array
  *

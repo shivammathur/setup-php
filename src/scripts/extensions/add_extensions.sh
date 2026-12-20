@@ -11,14 +11,17 @@ add_extension_log() {
 check_extension() {
   local extension=$1
   local extension_list=/tmp/php${version:?}_extensions
+  # Match complete module names, never PHP startup diagnostics mentioning them.
+  local names=(-e "$extension")
+  case "$extension" in
+    mysql) names+=(-e mysqli -e mysqlnd -e pdo_mysql) ;;
+    opcache) names+=(-e "Zend OPcache") ;;
+    ioncube) names+=(-e "ionCube Loader" -e "the ionCube PHP Loader") ;;
+  esac
   if [ ! -e "$extension_list" ]; then
-    php -m > "$extension_list"
+    php -m > "$extension_list" || return 1
   fi
-  if [ "$extension" != "mysql" ]; then
-    grep -i -q -w "$extension" "$extension_list" || php -m | grep -i -q -w "$extension"
-  else
-    grep -i -q "$extension" "$extension_list" || php -m | grep -i -q "$extension"
-  fi
+  grep -Fixq "${names[@]}" "$extension_list" || php -m | grep -Fixq "${names[@]}"
 }
 
 # Function to test the loaded version of an extension.
@@ -40,7 +43,7 @@ enable_cache_extension_dependencies() {
     if [[ -n "$cache_dir" ]]; then
       IFS=" " read -r -a deps <<<"$(find "$cache_dir" -maxdepth 1 -type f -name "*" -exec basename {} \; | tr '\n' ' ')"
       IFS="#" read -r -a deps_enable <<<"$(printf -- "-d ${2}=%s.so#" "${deps[@]}")"
-      if [[ -n "${deps[*]}" ]] && php "${deps_enable[@]}" -d "${2}=$1.so" -m 2>/dev/null | grep -i -q "$1"; then
+      if [[ -n "${deps[*]}" ]] && php "${deps_enable[@]}" -d "${2}=$1.so" -m 2>/dev/null | grep -Fixq -- "$1"; then
         for ext in "${deps[@]}"; do
           sudo rm -rf /tmp/extcache/"$ext"
           enable_extension "$ext" "$2"

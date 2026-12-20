@@ -43,7 +43,10 @@ export async function getScript(os: string): Promise<string> {
       ' -ToolUrls ' + prefetch.map(url => utils.safeArg(url, os)).join(',');
   }
   if (extension_csv) {
-    script += await extensions.addExtension(extension_csv, version, os);
+    script += utils.optimizeScript(
+      await extensions.addExtension(extension_csv, version, os),
+      os
+    );
   }
   script += tool_script;
   if (coverage_driver) {

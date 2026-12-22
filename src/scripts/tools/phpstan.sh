@@ -31,6 +31,26 @@ needs_phpstan_pie() {
   fi
 }
 
+# GitHub can have the matching release before Packagist lists it for PIE.
+add_phpstan_turbo_from_github() (
+  local release=$1 arch=${HOSTTYPE/aarch64/arm64} platform=linux-glibc temp_dir
+  local extension=phpstan_turbo curl_opts=("${curl_opts[@]}" --fail)
+  if [[ "$OSTYPE" = darwin* ]]; then
+    platform=darwin-bsdlibc
+  else
+    ldd --version 2>&1 | grep -qi musl && platform=linux-musl
+    grep -q -- '--enable-zts' "${php_config:?}" && platform+=-zts
+  fi
+  local asset="php_phpstan_turbo-${release}_php${version:?}-$arch-$platform.zip"
+  temp_dir=$(mktemp -d) || return 1
+  trap 'rm -rf "$temp_dir"' EXIT
+  get -s -n "" "https://github.com/phpstan/turbo-ext/releases/download/$release/$asset" > "$temp_dir/turbo.zip" || return 1
+  unzip -q "$temp_dir/turbo.zip" "$extension.so" -d "$temp_dir" || return 1
+  sudo install -m 755 "$temp_dir/$extension.so" "${ext_dir:?}/$extension.so" || return 1
+  sudo rm -f "/tmp/php${version}_extensions"
+  enable_extension "$extension" extension '' "$extension.so" && check_extension "$extension"
+)
+
 # Match Turbo to the installed PHAR, including when switching versions.
 add_phpstan() {
   local tool_version=$1 use_pie=$2
@@ -39,7 +59,8 @@ add_phpstan() {
     disable_extension phpstan_turbo >/dev/null 2>&1
   fi
   if [ "$use_pie" = true ]; then
-    if ! pie_install phpstan_turbo "phpstan/turbo:$tool_version" >/dev/null 2>&1; then
+    if ! pie_install phpstan_turbo "phpstan/turbo:$tool_version" >/dev/null 2>&1 &&
+       ! add_phpstan_turbo_from_github "$tool_version" >/dev/null 2>&1; then
       add_log "${cross:?}" phpstan "$message but could not install turbo"
       return 1
     fi

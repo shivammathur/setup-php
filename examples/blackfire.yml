@@ -19,7 +19,7 @@ jobs:
         # Blackfire supports the current PHP releases on Ubuntu, macOS, and Windows.
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       # Docs: https://github.com/shivammathur/setup-php
       - name: Setup PHP

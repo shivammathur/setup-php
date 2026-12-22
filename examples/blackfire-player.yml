@@ -22,7 +22,7 @@ jobs:
         # Blackfire Player supports PHP 8.5 and is available on Ubuntu and macOS.
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       # Docs: https://github.com/shivammathur/setup-php
       - name: Setup PHP

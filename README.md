@@ -839,7 +839,8 @@ For example, to enable JIT in `tracing` mode with buffer size of `64 MB`.
 
 ### Cache Extensions
 
-You can cache PHP extensions using `shivammathur/cache-extensions` and `action/cache` GitHub Actions. Extensions which take very long to set up when cached are available in the next workflow run and are enabled directly. This reduces the workflow execution time.  
+You can cache PHP extensions with `shivammathur/cache-extensions` and `actions/cache`. Subsequent workflow runs can enable cached extensions without reinstalling them.
+
 Refer to [`shivammathur/cache-extensions`](https://github.com/shivammathur/cache-extensions "GitHub Action to cache php extensions") for details.
 
 ### Cache Composer Dependencies
@@ -863,7 +864,7 @@ If your project uses composer, you can persist the composer's internal cache dir
 ```
 
 > [!NOTE]
-> - Please do not cache `vendor` directory using `action/cache` as that will have side effects.
+> - Please do not cache the `vendor` directory using `actions/cache` as that will have side effects.
 > - If you do not commit `composer.lock`, you can use the hash of `composer.json` as the key for your cache.
 ```yaml
 key: ${{ runner.os }}-composer-${{ hashFiles('**/composer.json') }}

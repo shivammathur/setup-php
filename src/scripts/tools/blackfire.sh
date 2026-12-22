@@ -1,7 +1,10 @@
 add_blackfire_linux() {
+  local mirror=https://packagecloud.io/blackfire-io/stable
+  # shellcheck disable=SC2034 # Passed by name to add_list.
+  local -A archive=([key_mirror]="$mirror/gpgkey" [mirrors]=/etc/apt/setup-php-blackfire-mirrors.txt)
   sudo mkdir -p /var/run/blackfire /etc/blackfire
-  add_list debian/blackfire http://packages.blackfire.io/debian https://packages.blackfire.io/gpg.key any main
-  install_packages blackfire
+  add_list debian/blackfire http://packages.blackfire.io/debian https://packages.blackfire.io/gpg.key any main "$mirror/any/" archive || return 1
+  install_packages blackfire || return 1
   sudo chmod 777 /etc/blackfire/agent
 }
 
@@ -38,7 +41,11 @@ add_blackfire() {
   os="$(uname -s)"
   [ "$os" = "Linux" ] && add_blackfire_linux >/dev/null 2>&1
   [ "$os" = "Darwin" ] && add_blackfire_darwin >/dev/null 2>&1
-  blackfire_config >/dev/null 2>&1
   tool_version=$(get_tool_version "blackfire" "version")
+  if [ -z "$tool_version" ]; then
+    add_log "${cross:?}" "blackfire" "Could not setup blackfire"
+    return 1
+  fi
+  blackfire_config >/dev/null 2>&1
   add_log "${tick:?}" "blackfire" "Added blackfire $tool_version"
 }

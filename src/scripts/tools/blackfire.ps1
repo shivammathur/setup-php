@@ -4,10 +4,10 @@ Function Add-Blackfire() {
   if(-not([Environment]::Is64BitOperatingSystem)) {
     $arch_name = '386'
   }
-  $cli_version = (Invoke-RestMethod https://blackfire.io/api/v1/releases).cli
+  $cli_version = Get-BlackfireVersion
   $url = "https://packages.blackfire.io/binaries/blackfire/${cli_version}/blackfire-windows_${arch_name}.zip"
-  Get-File -Url $url -OutFile $bin_dir\blackfire.zip >$null 2>&1
-  Expand-Archive -Path $bin_dir\blackfire.zip -DestinationPath $bin_dir -Force >$null 2>&1
+  Get-BlackfireBinary -Url $url -OutFile $bin_dir\blackfire.zip
+  Expand-Archive -Path $bin_dir\blackfire.zip -DestinationPath $bin_dir -Force -ErrorAction Stop
   Add-ToProfile $current_profile 'blackfire' "New-Alias blackfire $bin_dir\blackfire.exe"
   Invoke-WithoutTrace {
     if ((Test-Path env:BLACKFIRE_SERVER_ID) -and (Test-Path env:BLACKFIRE_SERVER_TOKEN)) {

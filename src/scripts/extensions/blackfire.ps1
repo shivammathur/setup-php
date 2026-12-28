@@ -13,7 +13,7 @@ Function Add-Blackfire() {
         if($version -lt '7.0') {
             $extension_version = '1.50.0'
         } else {
-            $extension_version = (Invoke-RestMethod https://blackfire.io/api/v1/releases).probe.php
+            $extension_version = Get-BlackfireVersion -PhpVersion $no_dot_version
         }
     }
     if (Test-Path $ext_dir\blackfire.dll) {
@@ -21,7 +21,7 @@ Function Add-Blackfire() {
         $status="Enabled"
     } else {
         $nts = if (!$installed.ThreadSafe) { "_nts" } else { "" }
-        Get-File -Url "https://packages.blackfire.io/binaries/blackfire-php/${extension_version}/blackfire-php-windows_${arch}-php-${no_dot_version}${nts}.dll" -OutFile $ext_dir\blackfire.dll > $null 2>&1
+        Get-BlackfireBinary -Url "https://packages.blackfire.io/binaries/blackfire-php/${extension_version}/blackfire-php-windows_${arch}-php-${no_dot_version}${nts}.dll" -OutFile $ext_dir\blackfire.dll
         Disable-Extension xdebug > $null 2>&1
         Disable-Extension pcov > $null 2>&1
         Enable-PhpExtension -Extension blackfire -Path $php_dir

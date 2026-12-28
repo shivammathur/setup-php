@@ -22,6 +22,9 @@ function Get-File
     .Parameter Download
     A pending download of the resource as a byte array.
 
+    .Parameter RetryDelaySec
+    Seconds to wait between attempts at the primary URL. Defaults to zero.
+
     .Outputs
     The web response when no output file is specified.
     #>
@@ -32,7 +35,8 @@ function Get-File
         [string]$OutFile = '',
         [int]$Retries = 3,
         [int]$TimeoutSec = 0,
-        $Download
+        $Download,
+        [int]$RetryDelaySec = 0
     )
     if ($Download) {
         try {
@@ -44,6 +48,9 @@ function Get-File
     }
 
     for ($i = 0; $i -lt $Retries; $i++) {
+        if ($i -gt 0 -and $RetryDelaySec -gt 0) {
+            Start-Sleep -Seconds $RetryDelaySec
+        }
         try {
             if ($OutFile -ne '') {
                 Invoke-WebRequest -Uri $Url -OutFile $OutFile -TimeoutSec $TimeoutSec
